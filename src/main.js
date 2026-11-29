@@ -3867,10 +3867,19 @@ function setupDownloads(ses) {
       item.pause();
       const host = hostOf(pageUrl) || hostOf(item.getURL()) || 'a site';
       askBox(win, { type: 'warning', buttons: ['Discard', 'Keep'], defaultId: 0, cancelId: 0, noLink: true,
+        looks: ['risky', 'primary'],   // Keep is the bright one; Enter and Esc still discard
         title: 'Keep this file?', message: `${name} can change your computer`,
         detail: `It's a program or script file from ${host}. Files like this can install malware. Keep it only if you trust ${host} and meant to download it.` })
-        .then(r => { if (r.response === 1) { try { item.resume(); } catch {} } else { try { item.cancel(); } catch {} } })
-        .catch(() => { try { item.cancel(); } catch {} });
+        .then(r => { if (r.response === 1) { try { item.resume(); } catch {} } else discard(); })
+        .catch(discard);
+      // A small file can finish arriving before you answer (pausing doesn't stop data already
+      // received), so Discard deletes it then instead of leaving it in Downloads.
+      function discard() {
+        let done = false; try { done = item.getState() === 'completed'; } catch {}
+        if (!done) { try { item.cancel(); } catch {} return; }
+        fs.promises.unlink(target).catch(() => {});
+        setImmediate(() => { const d = downloads.find(x => x.path === target); if (d) { d.state = 'cancelled'; push(); saveDownloads(); } });
+      }
     }
     register();
   });
@@ -4719,7 +4728,7 @@ function askBox(w, o = {}) {
     asks.set(id, { resolve, cancelId, check: !!o.checkboxChecked, ctx: c });
     u.send('ask', { id, kind: o.kind === 'card' ? 'card' : 'dialog', type: o.type || 'none', glyph: typeof o.icon === 'string' ? o.icon : '',
       img: icon, title: String(o.title || ''), message: String(o.message || ''), detail: String(o.detail || ''), buttons,
-      defaultId: Number.isInteger(o.defaultId) ? o.defaultId : 0, cancelId, checkbox: o.checkboxLabel ? String(o.checkboxLabel) : '', checked: !!o.checkboxChecked });
+      defaultId: Number.isInteger(o.defaultId) ? o.defaultId : 0, cancelId, looks: Array.isArray(o.looks) ? o.looks.map(String) : null, checkbox: o.checkboxLabel ? String(o.checkboxLabel) : '', checked: !!o.checkboxChecked });
   });
 }
 function answerAsk(id, response, checked) {

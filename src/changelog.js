@@ -1,6 +1,10 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.8', date: '2026-11-29', items: [
+    ['changed', 'The "can change your computer" download question: Keep is now the bright button and Discard is red. Enter and Esc still discard.'],
+    ['fixed', 'Discarding a small program file that had already finished downloading now deletes it, instead of leaving it in Downloads.'],
+  ] },
   { version: '1.33.7', date: '2026-11-28', items: [
     ['fixed', 'Links, reload and Back doing nothing on some sites (like Letterboxd) unless you middle-clicked. Those pages ask "Leave site?" before you go, and that question was silently answered "Stay". Now you just leave.'],
   ] },

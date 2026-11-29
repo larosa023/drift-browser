@@ -2380,7 +2380,8 @@ function renderAsk(a) {
   // red: filled when it's the suggested one, red text when the safe choice is.
   const btns = a.buttons.map((t, i) => {
     const risky = a.type === 'warning' && i !== a.cancelId;
-    const cls = i === a.defaultId ? (risky ? 'danger' : 'primary') : (risky ? 'risky' : '');
+    const own = Array.isArray(a.looks) ? a.looks[i] : undefined;   // a question can pick each button's look
+    const cls = ['primary', 'danger', 'risky', ''].includes(own) ? own : i === a.defaultId ? (risky ? 'danger' : 'primary') : (risky ? 'risky' : '');
     return `<button type="button" data-i="${i}" class="${cls}">${esc(t)}</button>`;
   });
   box.innerHTML = `
