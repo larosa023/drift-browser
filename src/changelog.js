@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.9', date: '2026-12-02', items: [
+    ['changed', 'New tab icons: the home page tab shows Drift\'s own mark (the three waves on a tile in your theme colour) instead of a globe, and History, What\'s new, AI and Reader tabs get their own icons.'],
+  ] },
   { version: '1.33.8', date: '2026-11-29', items: [
     ['changed', 'The "can change your computer" download question: Keep is now the bright button and Discard is red. Enter and Esc still discard.'],
     ['fixed', 'Discarding a small program file that had already finished downloading now deletes it, instead of leaving it in Downloads.'],

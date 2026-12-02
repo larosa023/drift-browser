@@ -190,6 +190,8 @@ body.tab-out .tab.dragging, body.tab-out .ess.dragging { opacity: .2; }   /* abo
 
 .fav { width: 16px; height: 16px; display: grid; place-items: center; flex: none; }
 .fav img { width: 16px; height: 16px; border-radius: 3px; }
+.fav.drift-mark { border-radius: 30%; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 72%, #ffb070), color-mix(in srgb, var(--accent) 78%, #a0286e)); }
+.fav.drift-mark svg { display: block; }
 .letter {
   width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
   font-size: 10px; font-weight: 700; color: #fff; text-transform: uppercase;

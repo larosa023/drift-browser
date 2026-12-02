@@ -25,9 +25,19 @@ function isInternal(u) { return !u || u.startsWith('drift:') || u === 'about:bla
 const PALETTE = ['#e5484d', '#f76b15', '#ffb224', '#30a46c', '#12a594', '#0090ff', '#6e56cf', '#d6409f'];
 function letterColor(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; }
 
+// Drift's logo in miniature (three waves on an accent tile), for the home page tab.
+function driftMark(size = 16) {
+  const w = (y, o) => `<path d="M4.6 ${y}q3.7 2.5 7.4 0t7.4 0" opacity="${o}"/>`;
+  return `<span class="fav drift-mark" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">${w(7.6, 1)}${w(12, .88)}${w(16.4, .74)}</svg></span>`;
+}
 function favHTML(t, size = 16) {
   if (t.loading && !t.asleep) return `<span class="fav"><span class="spinner"></span></span>`;
-  if (isInternal(t.url)) return `<span class="fav" style="color:var(--accent)">${icon('globe', size)}</span>`;
+  if (isInternal(t.url)) {
+    const page = (/^drift:\/\/([a-z]+)/.exec(t.url || '') || [])[1];
+    const own = { history: 'clock', ai: 'sparkle', whatsnew: 'star', reader: 'reader' }[page];
+    if (own) return `<span class="fav" style="color:var(--accent);width:${size}px;height:${size}px">${icon(own, size)}</span>`;
+    return driftMark(size);   // the home page and blank tabs: Drift's own mark
+  }
   const h = hostOf(t.url) || '?';
   const letter = `<span class="letter" style="background:${letterColor(h)};width:${size}px;height:${size}px">${esc(h[0])}</span>`;
   if (!t.favicon) return `<span class="fav" style="width:${size}px;height:${size}px">${letter}</span>`;
