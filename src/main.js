@@ -871,6 +871,21 @@ function restack() {
   const now = win.contentView.children;
   let i = 0; while (i < want.length && now[i] === want[i]) i++;
   for (let j = i; j < want.length; j++) win.contentView.addChildView(want[j]);
+  // With two or more pages on screen at once (split view, the multiviewer, the side panel),
+  // Chromium can leave every page but the last one it attached marked as hidden: it worked
+  // out what covers what before their places were known. A hidden page doesn't draw, so its
+  // video stalls and its sound plays over a frozen picture. Moving each page that was just
+  // put on screen by a pixel and back makes Chromium look again.
+  if (views.length > 1) {
+    for (let j = i; j < want.length; j++) {
+      const v = want[j];
+      if (!views.includes(v) || v.webContents.isDestroyed()) continue;
+      const b = v.getBounds();
+      if (b.width < 2 || b.height < 2) continue;
+      v.setBounds({ ...b, height: b.height + 1 });
+      v.setBounds(b);
+    }
+  }
 }
 
 function layout() {
@@ -5758,7 +5773,10 @@ function createWindow(opts = {}) {
   const onlyInternal = !urls.length && (activeSnapUrl ? isInternal(activeSnapUrl) : true);
   ((onlyInternal ? null : opts.gate) || Promise.resolve()).then(W(() => {
     const normal = tabs.filter(t => !t.pinned);
-    if (snap && snap.tabs && snap.tabs.length && normal.length) {
+    // Opened with links (from another app): those open in front, and last time's tabs stay
+    // asleep until you pick them. Showing the old tab first would load it (and start any video
+    // or stream on it) only to put it straight in the background.
+    if (snap && snap.tabs && snap.tabs.length && normal.length && !urls.length) {
       const want = normal[Math.min(snap.active || 0, normal.length - 1)];
       activate((inWs(want) ? want : normal.find(inWs) || want).id);
     }

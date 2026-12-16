@@ -1,6 +1,10 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.10', date: '2026-12-16', items: [
+    ['fixed', 'Multiviewer after a restart: every tile plays again. Before, only one of the tiles was drawn and the others sat frozen (one could even play sound over a still picture) until you clicked around. The same fix covers split view and the side panel.'],
+    ['faster', 'Opening a link from another app no longer loads the tab you had open last time first. The link opens straight away, and your other tabs stay asleep until you pick them, so a stream from last time doesn\'t start playing in the background.'],
+  ] },
   { version: '1.33.9', date: '2026-12-02', items: [
     ['changed', 'New tab icons: the home page tab shows Drift\'s own mark (the three waves on a tile in your theme colour) instead of a globe, and History, What\'s new, AI and Reader tabs get their own icons.'],
   ] },
