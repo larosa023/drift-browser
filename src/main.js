@@ -178,7 +178,7 @@ function toUrl(text) {
   if (/^[a-zA-Z]:[\\/]/.test(unq) || /^\\\\[^\\]+\\/.test(unq) || (unq.startsWith('/') && unq.length > 1 && fs.existsSync(unq))) { try { return require('url').pathToFileURL(unq).href; } catch {} }
   if (t.startsWith('?')) return searchUrl(t.slice(1).trim());
   if (/^(https?|file|drift|about|view-source|chrome-extension):/i.test(t)) return t;
-  if (/^localhost(:\d+)?(\/.*)?$/i.test(t) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/.*)?$/.test(t)) return 'http://' + t;
+  if (/^localhost(:\d+)?([/?#].*)?$/i.test(t) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#].*)?$/.test(t)) return 'http://' + t;
   if (!/\s/.test(t) && /^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(t)) return 'https://' + t;
   return searchUrl(t);
 }
@@ -3168,7 +3168,7 @@ async function uboFilterReady(id, ms = 1200) {
   while (Date.now() - t0 < ms) {
     const bg = webContents.getAllWebContents().find(w => w.getType() === 'backgroundPage' && w.getURL().startsWith(prefix));
     if (bg) { try { if (await bg.executeJavaScript('!!(self.µBlock && self.µBlock.readyToFilter)')) { PERF(`uBO filtering after ${Date.now() - t0}ms`); return; } } catch {} }
-    await new Promise(r => setTimeout(r, 40));
+    await new Promise(r => setTimeout(r, 10));
   }
 }
 async function loadUbo() {
@@ -5771,6 +5771,19 @@ function createWindow(opts = {}) {
   const restored = tabs.filter(t => !t.pinned);
   const activeSnapUrl = snap && snap.tabs && snap.tabs.length && restored.length ? restored[Math.min(snap.active || 0, restored.length - 1)].url : '';
   const onlyInternal = !urls.length && (activeSnapUrl ? isInternal(activeSnapUrl) : true);
+  // While the first pages wait for the gate, connect to their sites (name lookup, connection,
+  // secure handshake), so their first request can go out the moment ad blocking is ready.
+  // Only the connection is opened early: nothing is asked of the site before the gate opens.
+  if (!onlyInternal && opts.gate) {
+    let first = urls.slice(0, 4);
+    if (!first.length) {
+      const want = restored[Math.min(snap.active || 0, restored.length - 1)];
+      const g = ctx.grid && ctx.grid.ids.includes(want.id) ? ctx.grid.ids : null;
+      const sp = splits.find(x => x.a === want.id || x.b === want.id);
+      first = (g || (sp ? [sp.a, sp.b] : [want.id])).map(id => (tabs.find(t => t.id === id) || {}).url);
+    }
+    for (const u of first) if (u && /^https?:/i.test(u)) warmOrigin(u);
+  }
   ((onlyInternal ? null : opts.gate) || Promise.resolve()).then(W(() => {
     const normal = tabs.filter(t => !t.pinned);
     // Opened with links (from another app): those open in front, and last time's tabs stay

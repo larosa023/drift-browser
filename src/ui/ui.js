@@ -809,7 +809,8 @@ function preparePalette(newTab, anchored) {
 function closePalette() { pendingOverlay = null; send('overlay', null); }
 
 function looksLikeUrl(t) {
-  return /^(https?|file|drift|about):/i.test(t) || /^localhost(:\d+)?/i.test(t) ||
+  // An IP address (a router's page, like 192.168.1.1, or a server on your network) opens it.
+  return /^(https?|file|drift|about):/i.test(t) || /^localhost(:\d+)?/i.test(t) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]\S*)?$/.test(t) ||
     (!/\s/.test(t) && /^[^\s/]+\.[a-z]{2,}(:\d+)?([/?#].*)?$/i.test(t));
 }
 

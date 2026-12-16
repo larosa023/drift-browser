@@ -1,6 +1,11 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.11', date: '2026-12-16', items: [
+    ['faster', 'The first page after you open Drift shows sooner. While the ad blocker gets ready, Drift already connects to that page\'s site (or the sites of your multiview or split view), so the page can load the moment blocking is ready. Nothing is sent to the site before then.'],
+    ['faster', 'Drift notices a little sooner that the ad blocker is ready at start-up.'],
+    ['fixed', 'Typing an IP address in the address bar, like 192.168.1.1 for your router or 10.0.0.5:8080 for something on your network, now opens it instead of searching for it.'],
+  ] },
   { version: '1.33.10', date: '2026-12-16', items: [
     ['fixed', 'Multiviewer after a restart: every tile plays again. Before, only one of the tiles was drawn and the others sat frozen (one could even play sound over a still picture) until you clicked around. The same fix covers split view and the side panel.'],
     ['faster', 'Opening a link from another app no longer loads the tab you had open last time first. The link opens straight away, and your other tabs stay asleep until you pick them, so a stream from last time doesn\'t start playing in the background.'],
