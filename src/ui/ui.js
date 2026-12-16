@@ -1885,7 +1885,7 @@ const iconMem = new Map();
 window.drift.on('state', (s) => {
   for (const t of s.tabs) { if (t.favicon !== undefined) iconMem.set(t.id, t.favicon); else t.favicon = iconMem.get(t.id) || ''; }
   if (iconMem.size > s.tabs.length + 100) { const live = new Set(s.tabs.map(t => t.id)); for (const k of iconMem.keys()) if (!live.has(k)) iconMem.delete(k); }
-  if (S) for (const k of ['wallpapers', 'engines', 'platform', 'chrome', 'appVersion']) if (s[k] === undefined) s[k] = S[k];
+  if (S) for (const k of ['wallpapers', 'engines', 'platform', 'canBoost', 'chrome', 'appVersion']) if (s[k] === undefined) s[k] = S[k];
   document.body.classList.toggle('private', !!s.private); $('#tb-private').hidden = !s.private;
   if (pendingOverlay) {
     if (s.overlay === pendingOverlay.mode || Date.now() - pendingOverlay.at > 1000) pendingOverlay = null;

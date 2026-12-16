@@ -4962,7 +4962,14 @@ function warmOrigin(target) {
 // Windows doesn't let apps make themselves the default: the user picks Drift there.
 // ---------------------------------------------------------------------------
 const PROGID = 'DriftHTML';
-const isInstalledCopy = () => process.platform === 'win32' && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Drift.exe'));
+// The installer puts its uninstaller next to Drift.exe; the usual install folder counts too.
+const isInstalledCopy = () => {
+  if (process.platform !== 'win32') return false;
+  const dir = path.dirname(process.execPath);
+  if (fs.existsSync(path.join(dir, 'Uninstall Drift.exe'))) return true;
+  const programs = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs').toLowerCase();
+  return !!programs && ['drift-browser', 'drift'].some(n => dir.toLowerCase() === path.join(programs, n));
+};
 
 // Startup boost (Settings → Tabs & memory, off unless you turn it on): Windows starts Drift
 // hidden when you sign in, with no window. Your settings, extensions, ad blocker and video

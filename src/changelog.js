@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.13', date: '2026-12-16', items: [
+    ['fixed', 'The Startup boost switch now shows in Settings (gear at the bottom of the sidebar, then Tabs & memory). In 1.33.12 it disappeared as soon as Drift refreshed the sidebar, so you couldn\'t turn it on. It\'s still off until you switch it on.'],
+  ] },
   { version: '1.33.12', date: '2026-12-16', items: [
     ['new', 'Startup boost (off unless you turn it on). When it\'s on, Windows starts Drift quietly in the background when you sign in, with no window and no tabs loaded. The first time you click Drift after that, the window comes up from the copy that\'s already running instead of starting from scratch, so it opens faster. While it waits it uses about 300 MB of memory and almost no CPU. To turn it on: click the gear (Settings) at the bottom of the sidebar, go to Tabs & memory, and switch on Startup boost. Switch it off in the same place and Drift is taken off the sign-in list right away. It shows only in the installed copy of Drift on Windows, not the portable zip.'],
     ['faster', 'Drift\'s own pages (the sidebar, settings, new tab, What\'s new) start a little faster after the first time, because Drift now keeps their code ready instead of reading it fresh at every start.'],
