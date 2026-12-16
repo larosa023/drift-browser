@@ -1067,6 +1067,7 @@ function renderSettings() {
     </div>
     <div class="group"><h4>Tabs & memory</h4>
       <div class="row"><span class="lbl">Reopen tabs on startup</span>${sw('restoreTabs', s.restoreTabs)}</div>
+      ${S.canBoost ? `<div class="row"><span class="lbl">Startup boost<small>Starts Drift in the background when you sign in to Windows, so it opens faster the first time. Uses some memory while it waits (about 300 MB)</small></span>${sw('startupBoost', s.startupBoost)}</div>` : ''}
       <div class="row"><span class="lbl">Workspaces<small>Separate sets of tabs (like Work and Personal), switched at the top of the sidebar. Essentials are shared by all of them</small></span>${sw('workspaces', s.workspaces)}</div>
       <div class="row"><span class="lbl">Tab previews<small>Rest the pointer on a tab to see its page</small></span>${sw('tabPreviews', s.tabPreviews)}</div>
       <div class="row"><span class="lbl">Sleep inactive tabs<small>Frees memory; tabs reload when you open them</small></span>${sw('sleepTabs', s.sleepTabs)}</div>

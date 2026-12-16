@@ -21,7 +21,7 @@ const { installChromeWebStore, uninstallExtension } = require('electron-chrome-w
 const { Bookmarks, chromiumProfiles, fromChromiumJSON, fromNetscapeHTML, toNetscapeHTML } = require('./bookmarks');
 const { Passwords } = require('./passwords');
 const WALLPAPERS = require('./wallpapers');
-const CHANGELOG = require('./changelog');
+const { FILE_TYPES, BOOST_ARG, launchTargets, launchRequestFor } = require('./launch.js');
 
 // ---------------------------------------------------------------------------
 // Constants & small helpers
@@ -97,6 +97,7 @@ const DEFAULT_SETTINGS = {
   wallpaperBlur: 0,          // px
   wallpaperNewTab: true,     // also show it on the new tab page
   restoreTabs: true,
+  startupBoost: false,       // Windows starts Drift hidden at sign-in, so the first window opens faster (installed copy only)
   sleepTabs: true,
   sleepMinutes: 20,
   permissions: {},           // { "origin|perm": true/false }
@@ -530,7 +531,7 @@ function pushOne() {
     const statics = sent.statics ? {} : {
       wallpapers: WALLPAPERS.map(w => ({ id: w.id, name: w.name, css: w.css })),
       engines: Object.fromEntries(Object.entries(SEARCH_ENGINES).map(([k, v]) => [k, v.name])),
-      platform: process.platform, chrome: process.versions.chrome, appVersion: app.getVersion(),
+      platform: process.platform, canBoost: canBoost(), chrome: process.versions.chrome, appVersion: app.getVersion(),
     };
     const { permissions: _p, bounds: _b, zoomLevels: _z, removedExtensions: _r, hiddenActions: _h, unpacked: _u, hiddenSites: _hs, ...uiSettings } = settings;
     const state = {
@@ -3975,7 +3976,7 @@ function setupProtocol() {
     }
     if (u.hostname === 'whatsnew') {
       let html = await fs.promises.readFile(path.join(PAGES_DIR, 'whatsnew.html'), 'utf8');
-      const data = { entries: CHANGELOG, current: app.getVersion(), from: (u.searchParams.get('from') || '').replace(/[^\d.]/g, ''), accent: accentColor(), dark: isDark() };
+      const data = { entries: require('./changelog'), current: app.getVersion(), from: (u.searchParams.get('from') || '').replace(/[^\d.]/g, ''), accent: accentColor(), dark: isDark() };
       html = html.replace('/*__DATA__*/null', JSON.stringify(data).replace(/</g, '\\u003c'));
       return new Response(themed(html), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
@@ -4263,7 +4264,8 @@ function showQr(tab) {
 // ---------------------------------------------------------------------------
 // Cast to a TV (Chromecast / Google TV): the video in a tab plays on the TV, Drift is the remote.
 // ---------------------------------------------------------------------------
-const castLib = require('./cast.js');
+// Loaded the first time something is cast, not at start-up.
+const castLib = new Proxy({}, { get: (_t, k) => require('./cast.js')[k] });
 const castSt = { scanning: false, devices: [], scanned: false, s: null };   // s: the cast in progress
 let castSession = null, castRelay = null, castPoll = 0;
 function sendCast() {
@@ -4483,6 +4485,7 @@ function setSetting(key, value) {
   if (['scrollbars', 'accent', 'palette'].includes(key)) refreshScrollbars();
   if (key === 'webgpu' && ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: 'Restart Drift to apply the WebGPU setting.', icon: 'info' });
   if (key === 'workspaces') setWorkspacesOn(!!value);
+  if (key === 'startupBoost') applyStartupBoost();
   if (key === 'theme') nativeTheme.themeSource = value;
   if (['theme', 'accent', 'searchEngine', 'wallpaper', 'wallpaperDim', 'wallpaperBlur', 'wallpaperNewTab'].includes(key)) refreshNewTabs();
   if (key === 'forceDark') {
@@ -4959,8 +4962,23 @@ function warmOrigin(target) {
 // Windows doesn't let apps make themselves the default: the user picks Drift there.
 // ---------------------------------------------------------------------------
 const PROGID = 'DriftHTML';
-const FILE_TYPES = ['.htm', '.html', '.shtml', '.xht', '.xhtml', '.svg', '.webp', '.pdf'];
 const isInstalledCopy = () => process.platform === 'win32' && fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Drift.exe'));
+
+// Startup boost (Settings → Tabs & memory, off unless you turn it on): Windows starts Drift
+// hidden when you sign in, with no window. Your settings, extensions, ad blocker and video
+// protection (Widevine) load then, so the first time you open Drift its window comes from a
+// Drift that's already running. Installed copy on Windows only (the portable zip can move).
+let boostWaiting = null;     // set while a startup boost copy waits for you to open Drift
+let canBoostCache = null;
+function canBoost() { if (canBoostCache === null) canBoostCache = process.platform === 'win32' && isInstalledCopy(); return canBoostCache; }
+function applyStartupBoost() {
+  if (!canBoost()) return;
+  const opts = { path: process.execPath, args: [BOOST_ARG] };
+  try {
+    const want = !!settings.startupBoost;
+    if (app.getLoginItemSettings(opts).openAtLogin !== want) { app.setLoginItemSettings({ ...opts, openAtLogin: want }); launchLog(`startup boost ${want ? 'on: starts at sign-in' : 'off: removed from sign-in'}`); }
+  } catch (e) { console.error('[boost]', e.message); }
+}
 const run = (cmd, args) => new Promise((res) => require('child_process').execFile(cmd, args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
 
 async function registerAsBrowser() {
@@ -5029,19 +5047,6 @@ function launchLog(line) {
       .then(() => fs.promises.stat(f).then(st => st.size > 100000 ? fs.promises.rename(f, f + '.old') : null).catch(() => null))
       .then(() => fs.promises.appendFile(f, `${new Date().toISOString()} ${app.getVersion()} ${line}\n`)).catch(() => {});
   } catch {}
-}
-function launchTargets(argv) {
-  const raw = argv.slice(1).filter(a => a && !a.startsWith('-'));
-  const out = [];
-  for (const a of raw) {
-    // Windows can pass a file's path with a NUL character on the end; drop it.
-    const s = a.replace(/\0/g, '').trim(); if (!s) continue;
-    if (/^https?:\/\//i.test(s)) { out.push(s); continue; }
-    if (/^file:\/\//i.test(s)) { out.push(s); continue; }
-    // A web file opened from Explorer: a path that exists, with a type Drift registered for.
-    try { if (FILE_TYPES.includes(path.extname(s).toLowerCase()) && fs.statSync(s).isFile()) out.push(require('url').pathToFileURL(s).href); } catch {}
-  }
-  return out;
 }
 
 // Opening files from this computer: Ctrl+O, or files dropped on the sidebar or toolbar.
@@ -5315,6 +5320,7 @@ function setupIPC() {
     if (key === 'tabSize' && !['compact', 'normal', 'roomy'].includes(value)) return;
     if (key === 'scrollbars' && !['drift', 'hidden', 'system'].includes(value)) return;
     if (key === 'mica') value = !!value;
+    if (key === 'startupBoost') value = !!value;
     if (key === 'customCss') value = String(value || '').slice(0, 20000);
     if (key === 'palette') {
       if (!PALETTES[value]) return;
@@ -5894,7 +5900,7 @@ function tabDroppedOutside(tab, x, y) {
 
 // Note: this call replaces any earlier registration, so crx (extension icons) is listed here too.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'drift', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'drift', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },   // codeCache: Drift's own pages start faster after the first time
   { scheme: 'crx', privileges: { bypassCSP: true } },
 ]);
 app.userAgentFallback = chromeUA();
@@ -5950,18 +5956,22 @@ process.on('uncaughtException', (e) => {
   try { dialog.showErrorBox('A JavaScript error occurred in the main process', String(e && e.stack || e)); } catch {}
 });
 
-// What a launch asked for, worked out by the process Windows started. Handed to the running
-// Drift as data, because Electron's copy of the command line can be reordered on the way.
-const launchRequest = { targets: launchTargets(process.argv), newWindow: process.argv.includes('--new-window'), newTab: process.argv.includes('--new-tab'), private: process.argv.includes('--private') };
-if (!app.requestSingleInstanceLock(launchRequest)) {
+// What a launch asked for, worked out by the process Windows started (boot.js, which already
+// checked for a running Drift; this is the fallback when main.js is started on its own).
+const launchRequest = global.driftLaunch || launchRequestFor(process.argv);
+if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
   app.quit();
 } else {
   // Drift was launched again (a double-clicked file, a link from another app, the taskbar
   // menu): open what it asked for in the window in use.
   app.on('second-instance', (_e, argv, _cwd, data) => {
+    // Windows starting the startup boost copy while Drift is already open: nothing to show.
+    if ((data && data.boost) || argv.includes(BOOST_ARG)) { launchLog('startup boost: Drift is already running'); return; }
     const req = data && Array.isArray(data.targets) ? data : { targets: launchTargets(argv), newWindow: argv.includes('--new-window'), newTab: argv.includes('--new-tab'), private: argv.includes('--private') };
     const urls = req.targets.filter(u => typeof u === 'string' && /^(https?|file):/i.test(u)).slice(0, 20);
     launchLog(`hand-off: ${JSON.stringify(argv)} data=${JSON.stringify(data || null)} -> ${JSON.stringify(urls)}`);
+    // The startup boost copy, waiting hidden: you just opened Drift, so start it up for real.
+    if (boostWaiting) { const go = boostWaiting; boostWaiting = null; go({ targets: urls, newWindow: !!req.newWindow, newTab: !!req.newTab, private: !!req.private }); return; }
     if (req.private) { newPrivateWindow(urls); return; }
     if (req.newWindow || !windows.length) { createWindow({ urls }); return; }
     const c = lastFocused || windows[0]; useWin(c);
@@ -6029,17 +6039,26 @@ if (!app.requestSingleInstanceLock(launchRequest)) {
     // Widevine: installed by Chromium's component updater on first run (~10 MB), then kept up to
     // date by it. Ready almost at once after that; the first page waits for it like for shields.
     const drmReady = setupWidevine();
+    setTimeout(applyStartupBoost, 3000);   // keeps Windows' sign-in entry in step with the setting
+    // Startup boost: started hidden by Windows at sign-in. Everything above is loading or loaded;
+    // the window waits here until you open Drift (that launch is handed to this copy).
+    let req = launchRequest;
+    if (launchRequest.boost) {
+      launchLog('startup boost: waiting in the background');
+      req = await new Promise(r => { boostWaiting = r; });
+      launchLog(`startup boost: opened -> ${JSON.stringify(req.targets)}`);
+    }
     let openGate; startupGate = new Promise(r => { openGate = r; });
     // Reopen every window from last time (older sessions hold one window at the top level).
-    const urls = launchRequest.targets;
+    const urls = req.targets;
     launchLog(`start: ${JSON.stringify(process.argv)} -> ${JSON.stringify(urls)}`);
     const saved = settings.restoreTabs ? readJSON('session.json', null) : null;
     const snaps = saved ? (Array.isArray(saved.windows) && saved.windows.length ? saved.windows : [saved]).filter(w => w && w.tabs && w.tabs.length) : [];
     const first = createWindow({ snapshot: snaps[0], urls, gate: startupGate });
     for (const w of snaps.slice(1)) createWindow({ snapshot: w, gate: startupGate });
-    if (process.argv.includes('--new-window') && snaps.length) createWindow({ gate: startupGate });
-    else if (launchRequest.private) startupGate.then(() => newPrivateWindow());
-    else if (process.argv.includes('--new-tab') && !urls.length) startupGate.then(() => { useWin(first); createTab(NEWTAB); });
+    if (req.newWindow && snaps.length) createWindow({ gate: startupGate });
+    else if (req.private) startupGate.then(() => newPrivateWindow());
+    else if (req.newTab && !urls.length) startupGate.then(() => { useWin(first); createTab(NEWTAB); });
     // Offer Drift to Windows as a browser (Settings → Default apps), after startup settles.
     setTimeout(() => registerAsBrowser().catch(() => {}), 3000);
     // Just updated: show what changed, in front, once the window is ready.

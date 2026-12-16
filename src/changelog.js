@@ -1,6 +1,12 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.12', date: '2026-12-16', items: [
+    ['new', 'Startup boost (off unless you turn it on). When it\'s on, Windows starts Drift quietly in the background when you sign in, with no window and no tabs loaded. The first time you click Drift after that, the window comes up from the copy that\'s already running instead of starting from scratch, so it opens faster. While it waits it uses about 300 MB of memory and almost no CPU. To turn it on: click the gear (Settings) at the bottom of the sidebar, go to Tabs & memory, and switch on Startup boost. Switch it off in the same place and Drift is taken off the sign-in list right away. It shows only in the installed copy of Drift on Windows, not the portable zip.'],
+    ['faster', 'Drift\'s own pages (the sidebar, settings, new tab, What\'s new) start a little faster after the first time, because Drift now keeps their code ready instead of reading it fresh at every start.'],
+    ['faster', 'Less to load before the window shows: the casting code and these release notes now load only when you use them.'],
+    ['faster', 'Opening a link from another app while Drift is already running is quicker. The new launch hands the link to the open Drift before loading anything else.'],
+  ] },
   { version: '1.33.11', date: '2026-12-16', items: [
     ['faster', 'The first page after you open Drift shows sooner. While the ad blocker gets ready, Drift already connects to that page\'s site (or the sites of your multiview or split view), so the page can load the moment blocking is ready. Nothing is sent to the site before then.'],
     ['faster', 'Drift notices a little sooner that the ad blocker is ready at start-up.'],
