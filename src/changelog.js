@@ -1,6 +1,11 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.14', date: '2026-12-17', items: [
+    ['new', 'Stay ready after closing (off unless you turn it on). When it\'s on, closing Drift doesn\'t quit it: the window is hidden and stays ready in the background, so the next time you open Drift it\'s back almost instantly (about a tenth of a second in testing), every time, not just the first time after you sign in. Your tabs go to sleep when you close it, so nothing keeps playing, and they come back as you left them, multiview included. While it waits it uses about 450 MB of memory and almost no CPU. To turn it on: click the gear (Settings) at the bottom of the sidebar, go to Tabs & memory, and switch on Stay ready after closing, just below Startup boost. It works with or without Startup boost. It shows only in the installed copy of Drift on Windows.'],
+    ['new', 'Quit Drift: right-click the close button and choose Quit Drift, or press Ctrl+Shift+Q. This always closes Drift completely, even with Stay ready on. A downloaded update or Windows signing out also closes it completely.'],
+    ['faster', 'Floating page style: a page playing a video now has square corners until the video stops, then its rounded corners come back. Rounding a page that redraws 60 times a second costs extra work, and with 4 streams in multiview this cuts Drift\'s CPU use by about a seventh. The Flush style is unchanged.'],
+  ] },
   { version: '1.33.13', date: '2026-12-16', items: [
     ['fixed', 'The Startup boost switch now shows in Settings (gear at the bottom of the sidebar, then Tabs & memory). In 1.33.12 it disappeared as soon as Drift refreshed the sidebar, so you couldn\'t turn it on. It\'s still off until you switch it on.'],
   ] },

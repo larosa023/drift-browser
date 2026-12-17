@@ -680,6 +680,8 @@ if (window.browserAction) window.browserAction.addEventListener('update', () => 
 $('#a-shield').onclick = (e) => openShields(e.currentTarget);
 document.addEventListener('dblclick', (e) => { if (e.target.closest('#titlebar') && !e.target.closest('button, #addr')) send('win', 'max'); });
 document.querySelectorAll('[data-win]').forEach(b => b.onclick = () => send('win', b.dataset.win));
+// Right-click the close button: Close window or Quit Drift (quits even with Stay ready on).
+document.querySelectorAll('[data-win=close]').forEach(b => b.oncontextmenu = (e) => { e.preventDefault(); send('win', 'closemenu'); });
 // + : the command bar (or the homepage, if you chose that in Settings). Middle- or right-click:
 // always a blank homepage tab.
 $('#btn-newtab').onclick = () => S && S.settings && S.settings.homeNewTab ? send('home-tab') : openPalette(true);
@@ -1068,6 +1070,7 @@ function renderSettings() {
     <div class="group"><h4>Tabs & memory</h4>
       <div class="row"><span class="lbl">Reopen tabs on startup</span>${sw('restoreTabs', s.restoreTabs)}</div>
       ${S.canBoost ? `<div class="row"><span class="lbl">Startup boost<small>Starts Drift in the background when you sign in to Windows, so it opens faster the first time. Uses some memory while it waits (about 300 MB)</small></span>${sw('startupBoost', s.startupBoost)}</div>` : ''}
+      ${S.canBoost ? `<div class="row"><span class="lbl">Stay ready after closing<small>Closing Drift keeps it running in the background with its window ready, so it opens almost instantly every time, not just the first time. Your tabs go to sleep, so nothing keeps playing. Uses about 450 MB while closed. To quit fully, right-click the close button and choose Quit Drift, or press Ctrl+Shift+Q</small></span>${sw('keepRunning', s.keepRunning)}</div>` : ''}
       <div class="row"><span class="lbl">Workspaces<small>Separate sets of tabs (like Work and Personal), switched at the top of the sidebar. Essentials are shared by all of them</small></span>${sw('workspaces', s.workspaces)}</div>
       <div class="row"><span class="lbl">Tab previews<small>Rest the pointer on a tab to see its page</small></span>${sw('tabPreviews', s.tabPreviews)}</div>
       <div class="row"><span class="lbl">Sleep inactive tabs<small>Frees memory; tabs reload when you open them</small></span>${sw('sleepTabs', s.sleepTabs)}</div>

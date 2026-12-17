@@ -35,7 +35,10 @@ const RAIL_W = 52;        // width of the icon-only sidebar
 const SIDE_HEAD = 36;     // the side panel's header (title and buttons), drawn by the UI
 // Floating pages: a gap around the page and rounded corners (Settings → Appearance). Flush: none.
 const floating = () => settings.pageStyle === 'floating' && !settings.compact;
-const pageRadius = () => (floating() && !htmlFullscreen ? Math.max(0, Math.min(20, Number(settings.corners) || 0)) : 0);
+// A page showing a playing video gets square corners until the video stops: rounding a page
+// that redraws 30 to 60 times a second costs extra drawing work (with 4 streams, about a fifth
+// more CPU).
+const pageRadius = (tab) => (floating() && !htmlFullscreen && !(tab && tab.videoOn) ? Math.max(0, Math.min(20, Number(settings.corners) || 0)) : 0);
 const UI_DIR = path.join(__dirname, 'ui');
 const PAGES_DIR = path.join(__dirname, 'pages');
 const NEWTAB = 'drift://newtab/';
@@ -98,6 +101,7 @@ const DEFAULT_SETTINGS = {
   wallpaperNewTab: true,     // also show it on the new tab page
   restoreTabs: true,
   startupBoost: false,       // Windows starts Drift hidden at sign-in, so the first window opens faster (installed copy only)
+  keepRunning: false,        // closing Drift keeps it running hidden, ready to reopen at once (installed copy on Windows only)
   sleepTabs: true,
   sleepMinutes: 20,
   permissions: {},           // { "origin|perm": true/false }
@@ -365,6 +369,7 @@ let cur = null;         // the current window's context
 let lastFocused = null; // the window the user used last (for actions with no window of their own)
 const zOrder = [];      // windows, most recently created or focused first (≈ which is on top)
 let quitting = false;   // quitting with windows open: the session was saved once, with all of them
+let sessionEnding = false;   // Windows is signing out or shutting down: close for real
 const WIN_KEYS = ['win', 'ui', 'tabs', 'activeId', 'overlay', 'findOpen', 'htmlFullscreen', 'splits', 'toastView', 'toastShown', 'toastTimer', 'toastToken', 'toastSize'];
 function saveCtx() {
   if (!cur) return;
@@ -890,7 +895,7 @@ function restack() {
 }
 
 function layout() {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || (cur && cur.parked)) return;   // a closed window kept ready shows nothing
   const [w, h] = win.getContentSize();
   const r = contentRect();
   const ps = panes();
@@ -899,7 +904,7 @@ function layout() {
     if (!p.tab.view) ensureView(p.tab);   // wake a sleeping split partner
     p.tab.lastActive = Date.now();
     p.tab.view.setBounds(p.rect);
-    p.tab.view.setBorderRadius(pageRadius());
+    p.tab.view.setBorderRadius(pageRadius(p.tab));
   }
   const sp = ps.length === 2 && !gridOf(activeId) ? splitOf(activeId) : null;
   const gl = gridOf(activeId) && !htmlFullscreen ? cur.grid : null;
@@ -911,7 +916,7 @@ function layout() {
     const st = cur.side.tab, sr = sideRect();
     if (!st.view) ensureView(st);
     st.view.setBounds({ x: sr.x + 1, y: sr.y + SIDE_HEAD, width: sr.width - 1, height: Math.max(0, sr.height - SIDE_HEAD) });
-    st.view.setBorderRadius(pageRadius());
+    st.view.setBorderRadius(pageRadius(st));
   }
   if (cur && cur.glance) {
     const g = cur.glance;
@@ -1086,7 +1091,8 @@ function ensureView(tab, restore) {
     if (isMain || !/^https?:/.test(url) || tab.volume === 1) return;
     try { const f = webFrameMain.fromId(pid, rid); if (f && !f.isDestroyed()) f.executeJavaScript(`${AUDIO_HOOK};window.__driftAudio.set(${tab.volume});`).catch(() => {}); } catch {}
   });
-  view.setBorderRadius(pageRadius());
+  tab.videoOn = false;
+  view.setBorderRadius(pageRadius(tab));
   tab.view = view;
   tab.crashed = false;
   const wc = view.webContents;
@@ -1166,7 +1172,8 @@ function wireTab(tab, wc) {
   wc.on('audio-state-changed', (e) => { tab.audible = e.audible; if (e.audible) tab.hadAudio = true; push(ctxOfTab(tab)); });
   // Keep a custom volume applied as the page navigates or adds frames/players.
   wc.on('did-frame-finish-load', () => { if (tab.volume !== 1) applyVolume(tab); });
-  wc.on('media-started-playing', () => { if (tab.volume !== 1) { applyVolume(tab); recheckVolume(tab); } });
+  wc.on('media-started-playing', () => { if (tab.volume !== 1) { applyVolume(tab); recheckVolume(tab); } checkVideo(tab); setTimeout(() => checkVideo(tab), 1500); });
+  wc.on('media-paused', () => checkVideo(tab));
   wc.on('render-process-gone', () => { tab.crashed = true; push(ctxOfTab(tab)); });
   wc.on('found-in-page', (_e, r) => {
     ui.webContents.send('find-result', { active: r.activeMatchOrdinal, matches: r.matches });
@@ -1485,7 +1492,7 @@ function expandGlance() {
   const tab = g.tab;
   tab.glance = false;
   if (settings.wsList.length) tab.ws = curWs();
-  if (tab.view) tab.view.setBorderRadius(pageRadius());
+  if (tab.view) tab.view.setBorderRadius(pageRadius(tab));
   const i = tabs.findIndex(t => t.id === activeId);
   tabs.splice(i >= 0 ? i + 1 : tabs.length, 0, tab);
   if (tab.openerId && !tabs.some(t => t.id === tab.openerId)) tab.openerId = null;
@@ -1570,6 +1577,22 @@ function closeTab(id, opts = {}) {
   layout(); push(); saveSession();
 }
 
+// Is a video playing on this page (in any of its frames)? Square corners while one is.
+const VIDEO_ON_JS = `Array.prototype.some.call(document.querySelectorAll('video'), v => !v.paused && !v.ended && v.readyState > 1 && v.videoWidth > 0)`;
+async function checkVideo(tab) {
+  const view = tab && tab.view;
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return;
+  if (!tab.videoOn && !(floating() && Number(settings.corners) > 0)) return;   // no rounded corners to square
+  let on = false;
+  try {
+    const frames = view.webContents.mainFrame.framesInSubtree;
+    on = (await Promise.all(frames.map(f => f.executeJavaScript(VIDEO_ON_JS).catch(() => false)))).some(v => v === true);
+  } catch {}
+  if (tab.view !== view || tab.videoOn === on) return;
+  tab.videoOn = on;
+  try { view.setBorderRadius(pageRadius(tab)); } catch {}
+}
+
 function destroyView(tab) {
   if (!tab || !tab.view) return;
   const view = tab.view;
@@ -1582,7 +1605,7 @@ function destroyView(tab) {
   const owner = ctxOfTab(tab) || cur;
   try { (owner && owner.win || win).contentView.removeChildView(view); } catch {}
   if (wc && !wc.isDestroyed()) wc.close();
-  tab.loading = false; tab.audible = false;
+  tab.loading = false; tab.audible = false; tab.videoOn = false;
 }
 
 function reopenClosed() {
@@ -2427,6 +2450,7 @@ function handleShortcut(input) {
       case '+': case '=': zoom(1); return true;
       case 'c': if (t && /^(https?|file):/i.test(t.url)) copyLinkToast(t.url); return true;   // copy this page's link (like Zen)
       case 'w': if (win && !win.isDestroyed()) win.close(); return true;
+      case 'q': app.quit(); return true;   // quit Drift (closes every window, even with Stay ready on)
       case 'x': startZap(t); return true;   // hide an element on this site
       case 'PageUp': nudgeTab(-1); return true;
       case 'PageDown': nudgeTab(1); return true;
@@ -4481,6 +4505,7 @@ function setSetting(key, value) {
   settings[key] = value; saveSettings();
   if (key === 'mica') forEachWin(() => applyMica(win));
   if (['titleBar', 'bookmarksBar', 'sidebarRail', 'compact', 'pageStyle', 'corners'].includes(key)) forEachWin(() => { if (key === 'compact' && (overlay === 'peek' || overlay === 'peektop')) overlay = null; layout(); });
+  if (['compact', 'pageStyle', 'corners'].includes(key)) forEachWin(() => { for (const t of tabs) if (t.view) checkVideo(t); });
   if (key === 'compact') updateCompactWatch();
   if (['scrollbars', 'accent', 'palette'].includes(key)) refreshScrollbars();
   if (key === 'webgpu' && ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: 'Restart Drift to apply the WebGPU setting.', icon: 'info' });
@@ -4986,6 +5011,54 @@ function applyStartupBoost() {
     if (app.getLoginItemSettings(opts).openAtLogin !== want) { app.setLoginItemSettings({ ...opts, openAtLogin: want }); launchLog(`startup boost ${want ? 'on: starts at sign-in' : 'off: removed from sign-in'}`); }
   } catch (e) { console.error('[boost]', e.message); }
 }
+// Stay ready (Settings → Tabs & memory, off unless you turn it on): closing Drift's only window
+// hides it instead of quitting. Its tabs are put to sleep (so nothing keeps playing) and its
+// sidebar stays built, so opening Drift again shows the window at once, like Edge's startup
+// boost. Quit Drift (right-click the close button, or Ctrl+Shift+Q) still exits for real, and
+// so does a downloaded update (it installs as Drift quits) and Windows signing out.
+function canPark(ctx) {
+  return !!settings.keepRunning && canBoost() && !quitting && !sessionEnding && !ctx.private && !ctx.parked
+    && windows.length === 1 && updateState.status !== 'ready';
+}
+function parkWindow(ctx) {
+  flushSaves();
+  writeJSONSync('session.json', sessionSnapshot()); writeJSONSync('settings.json', settings);
+  if (htmlFullscreen) { htmlFullscreen = false; try { win.setFullScreen(false); } catch {} }
+  if (cur.glance) closeGlance();
+  if (findOpen) closeFind();
+  overlay = null;
+  ctx.parked = true;
+  win.hide();
+  const all = cur.side && cur.side.tab ? [...tabs, cur.side.tab] : tabs;
+  for (const t of all) {
+    if (!t.view) continue;
+    try { const h = t.view.webContents.navigationHistory; t.sleepHistory = { entries: h.getAllEntries(), index: h.getActiveIndex() }; } catch {}
+    destroyView(t);
+  }
+  push();
+  launchLog('closed: Drift stays running, ready to reopen');
+}
+// Opening Drift again: the hidden window comes back with what this launch asked for.
+function unparkWindow(ctx, req) {
+  useWin(ctx);
+  ctx.parked = false;
+  if (!settings.restoreTabs) {   // like a fresh start: last time's tabs are gone
+    tabs = tabs.filter(t => t.pinned); splits = []; ctx.grid = null; activeId = null;
+  }
+  win.show();
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const urls = req.urls || [];
+  if (urls.length || req.newTab) { urls.forEach(u => createTab(u)); if (req.newTab) createTab(NEWTAB); }
+  else {
+    const t = activeTab();
+    const want = t && inWs(t) ? t : tabs.find(x => !x.pinned && inWs(x));
+    if (want) activate(want.id); else createTab(NEWTAB);
+  }
+  layout(); push(); saveSession();
+  launchLog(`reopened -> ${JSON.stringify(urls)}`);
+}
+
 const run = (cmd, args) => new Promise((res) => require('child_process').execFile(cmd, args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
 
 async function registerAsBrowser() {
@@ -5327,7 +5400,7 @@ function setupIPC() {
     if (key === 'tabSize' && !['compact', 'normal', 'roomy'].includes(value)) return;
     if (key === 'scrollbars' && !['drift', 'hidden', 'system'].includes(value)) return;
     if (key === 'mica') value = !!value;
-    if (key === 'startupBoost') value = !!value;
+    if (key === 'startupBoost' || key === 'keepRunning') value = !!value;
     if (key === 'customCss') value = String(value || '').slice(0, 20000);
     if (key === 'palette') {
       if (!PALETTES[value]) return;
@@ -5405,6 +5478,7 @@ function setupIPC() {
     if (action === 'min') win.minimize();
     else if (action === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
     else if (action === 'close') win.close();
+    else if (action === 'closemenu') popupMenu([{ label: 'Close window', click: () => win.close() }, { type: 'separator' }, { label: 'Quit Drift', accelerator: 'Ctrl+Shift+Q', click: () => app.quit() }]);
   });
   on('open-download', (id) => { const d = downloads.find(x => x.id === id); if (d && !(d.missing = !fs.existsSync(d.path))) shell.openPath(d.path); else push(); });
   on('show-download', (id) => { const d = downloads.find(x => x.id === id); if (d) shell.showItemInFolder(d.path); });
@@ -5739,7 +5813,11 @@ function createWindow(opts = {}) {
   }));
   // Closing the last window quits Drift and keeps its tabs for next time; closing another
   // window closes its tabs (like Chrome).
-  win.on('close', W(() => {
+  win.on('query-session-end', () => { sessionEnding = true; });
+  win.on('session-end', () => { sessionEnding = true; });
+  win.on('close', W((e) => {
+    // Stay ready (Settings → Tabs & memory): closing the only window hides it instead.
+    if (canPark(ctx)) { e.preventDefault(); parkWindow(ctx); return; }
     const normals = windows.filter(w => !w.private);
     if (ctx.private) {
       // The last private window: forget everything it saw.
@@ -5979,6 +6057,9 @@ if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
     launchLog(`hand-off: ${JSON.stringify(argv)} data=${JSON.stringify(data || null)} -> ${JSON.stringify(urls)}`);
     // The startup boost copy, waiting hidden: you just opened Drift, so start it up for real.
     if (boostWaiting) { const go = boostWaiting; boostWaiting = null; go({ targets: urls, newWindow: !!req.newWindow, newTab: !!req.newTab, private: !!req.private }); return; }
+    // Drift was closed with Stay ready on: show its window again.
+    const parked = windows.find(w => w.parked);
+    if (parked && !req.private) { unparkWindow(parked, { urls, newTab: !!req.newTab }); return; }
     if (req.private) { newPrivateWindow(urls); return; }
     if (req.newWindow || !windows.length) { createWindow({ urls }); return; }
     const c = lastFocused || windows[0]; useWin(c);
