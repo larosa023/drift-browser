@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.15', date: '2026-12-19', items: [
+    ['new', 'Downloads on Isle. When Isle (the Dynamic Island for Windows) is running, each download shows on it live with its progress, speed and time left, and Pause, Resume and Cancel buttons. When it finishes, the island shows it with Open and Show in folder. Downloads from private windows aren\'t shown. To turn it off: click the gear (Settings) at the bottom of the sidebar and switch off Show downloads on Isle, under Downloads.'],
+  ] },
   { version: '1.33.14', date: '2026-12-17', items: [
     ['new', 'Stay ready after closing (off unless you turn it on). When it\'s on, closing Drift doesn\'t quit it: the window is hidden and stays ready in the background, so the next time you open Drift it\'s back almost instantly (about a tenth of a second in testing), every time, not just the first time after you sign in. Your tabs go to sleep when you close it, so nothing keeps playing, and they come back as you left them, multiview included. While it waits it uses about 450 MB of memory and almost no CPU. To turn it on: click the gear (Settings) at the bottom of the sidebar, go to Tabs & memory, and switch on Stay ready after closing, just below Startup boost. It works with or without Startup boost. It shows only in the installed copy of Drift on Windows.'],
     ['new', 'Quit Drift: right-click the close button and choose Quit Drift, or press Ctrl+Shift+Q. This always closes Drift completely, even with Stay ready on. A downloaded update or Windows signing out also closes it completely.'],

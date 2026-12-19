@@ -21,6 +21,7 @@ const { installChromeWebStore, uninstallExtension } = require('electron-chrome-w
 const { Bookmarks, chromiumProfiles, fromChromiumJSON, fromNetscapeHTML, toNetscapeHTML } = require('./bookmarks');
 const { Passwords } = require('./passwords');
 const WALLPAPERS = require('./wallpapers');
+const isle = require('./isle');
 const { FILE_TYPES, BOOST_ARG, launchTargets, launchRequestFor } = require('./launch.js');
 
 // ---------------------------------------------------------------------------
@@ -78,6 +79,7 @@ const DEFAULT_SETTINGS = {
   mica: false,               // Windows 11: see-through, blurred desktop behind the sidebar and toolbar
   customCss: '',             // your own CSS for Drift's interface (Settings → Appearance → Advanced)
   dlSort: false,             // put downloads in Downloads\Videos, \Images, \Music, \Documents, \Installers, \Archives
+  isle: true,                // show downloads on Isle (the Dynamic Island for Windows) when it's running
   translateTo: 'English',    // the language "Translate page" turns pages into (with the AI panel's model)
   sidePanel: { url: '', width: 380 },   // the side panel's site and width (shared by windows)
   palette: 'default',        // colour theme (see PALETTES); 'windows' follows the Windows accent and wallpaper
@@ -3887,6 +3889,7 @@ function setupDownloads(ses) {
         if (dt >= 500) { const inst = (d.received - lastBytes) * 1000 / dt; d.speed = d.speed ? d.speed * 0.6 + inst * 0.4 : inst; lastBytes = d.received; lastAt = now; }
         if (now - lastPush > 250) { lastPush = now; push(); }   // progress updates at most 4×/s
       });
+      isle.track(d, item);
       item.once('done', (_ev, state) => {
         d.state = state; d.received = item.getReceivedBytes(); d.finished = Date.now(); d.speed = 0; delete d.item; push(); saveDownloads();
         const c = windows.includes(dctx) ? dctx : (lastFocused || windows[0]);
@@ -6093,6 +6096,10 @@ if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
     passwords = new Passwords(file('passwords.json'));
     PERF('history, bookmarks, passwords read'); faviconStore = readJSON('favicons.json', {});
     loadDownloads();
+    isle.start(() => settings.isle !== false, () => {
+      const c = lastFocused || windows[0];
+      if (c && c.win && !c.win.isDestroyed()) { if (c.win.isMinimized()) c.win.restore(); c.win.show(); c.win.focus(); }
+    });
     loadEssentials();
     PERF('favicons, downloads, essentials read'); Menu.setApplicationMenu(null);
     const ses = session.defaultSession;

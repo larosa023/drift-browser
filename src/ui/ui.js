@@ -1092,6 +1092,7 @@ function renderSettings() {
     </div>
     <div class="group"><h4>Downloads</h4>
       <div class="row"><span class="lbl">Sort downloads into folders<small>Videos, Images, Music, Documents, Installers and Archives each get their own folder inside Downloads</small></span>${sw('dlSort', s.dlSort)}</div>
+      <div class="row"><span class="lbl">Show downloads on Isle<small>When Isle (the Dynamic Island for Windows) is running, downloads show on it live with Pause and Cancel, then Open and Show in folder</small></span>${sw('isle', s.isle)}</div>
       <div class="row"><span class="lbl">Downloads folder</span><button class="mini" id="open-dl-folder">Open</button></div>
     </div>
     <div class="group"><h4>Privacy</h4>
