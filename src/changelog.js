@@ -1,6 +1,12 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.33.16', date: '2026-12-19', items: [
+    ['new', 'Hide this item: right-click an ad or anything else in the way (an image, a link, an ad in its own frame, or empty space around it) and choose Hide this item. It fades out and stays hidden every time you visit that site. Undo in the message that pops up brings it straight back without reloading the page.'],
+    ['changed', 'Hide distracting items… (pick several things to hide, scroll for a bigger or smaller area) is now in every right-click menu on a website, not only when you right-click empty space.'],
+    ['faster', 'Extension buttons no longer refresh every time a background tab changes its title. Ad blockers re-set their count badge on each page update, and Drift now skips the refresh when nothing changed.'],
+    ['faster', 'Drift\'s own pages and its list of downloads are read from disk in the background, so a download saved to a network drive or an unplugged USB stick can\'t freeze Drift while it checks whether the file is still there.'],
+  ] },
   { version: '1.33.15', date: '2026-12-19', items: [
     ['new', 'Downloads on Isle. When Isle (the Dynamic Island for Windows) is running, each download shows on it live with its progress, speed and time left, and Pause, Resume and Cancel buttons. When it finishes, the island shows it with Open and Show in folder. Downloads from private windows aren\'t shown. To turn it off: click the gear (Settings) at the bottom of the sidebar and switch off Show downloads on Isle, under Downloads.'],
   ] },

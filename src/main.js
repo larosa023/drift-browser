@@ -623,10 +623,12 @@ const PALETTES = {
   windows:  { name: 'Match Windows', accent: null, tint: null },
 };
 // "Match Windows": the Windows accent colour, and a tint from the desktop wallpaper's main colour.
-let winThemeCache = null;
+let winThemeCache = null, wpMtime = null;
 function windowsTheme() {
   const wp = desktopWallpaperPath();
-  let mtime = 0; try { mtime = wp ? fs.statSync(wp).mtimeMs : 0; } catch {}
+  // The wallpaper file's date is checked at most every 30 s too (this runs on every sidebar update).
+  if (!wpMtime || wpMtime.p !== wp || Date.now() - wpMtime.at > 30000) { let m = 0; try { m = wp ? fs.statSync(wp).mtimeMs : 0; } catch {} wpMtime = { p: wp, m, at: Date.now() }; }
+  const mtime = wpMtime.m;
   let accent = '';
   try { const a = systemPreferences.getAccentColor && systemPreferences.getAccentColor(); if (/^[0-9a-f]{6}/i.test(a || '')) accent = '#' + a.slice(0, 6).toLowerCase(); } catch {}
   const key = wp + '|' + mtime + '|' + accent;
@@ -2558,7 +2560,6 @@ function pageContextMenu(tab, wc, p) {
     if (/^https?:/i.test(tab.url)) m.push({ label: `Translate page to ${String(settings.translateTo || 'English').slice(0, 30)} (AI)`, click: () => translatePage(tab) });
     if (/^https?:/i.test(tab.url) && p.mediaType !== 'video') m.push({ label: 'Picture in picture', click: () => pipAny(wc, p) });
     if (/^https?:/i.test(tab.url)) m.push({ label: 'Cast to TV…', click: () => openCast(tab) });
-    if (/^https?:/i.test(tab.url)) m.push({ label: 'Hide an element…', click: () => { useTab(tab); startZap(tab, { x: p.x, y: p.y }); } });
     sep();
     if (/^https?:/i.test(tab.url) || tab.url.startsWith('drift://reader/')) m.push({ label: tab.url.startsWith('drift://reader/') ? 'Leave reader view' : 'Reader view', accelerator: 'Ctrl+Alt+R', click: () => openReader(tab) });
     m.push({ label: 'Screenshot', submenu: [
@@ -2567,6 +2568,13 @@ function pageContextMenu(tab, wc, p) {
       { label: 'Open screenshots folder', click: () => { const d = path.join(app.getPath('pictures'), 'Drift Screenshots'); fs.promises.mkdir(d, { recursive: true }).then(() => shell.openPath(d)).catch(() => {}); } },
     ] });
     if (/^https?:/i.test(tab.url)) m.push({ label: 'QR code for this page', click: () => showQr(tab) });
+    sep();
+  }
+  // Hiding ads and other clutter, on every kind of right-click (images, links, frames, blank space).
+  if (/^https?:/i.test(tab.url) && !p.isEditable && !tab.side) {
+    sep();
+    m.push({ label: 'Hide this item', click: () => { useTab(tab); hideAt(tab, { x: p.x, y: p.y }); } });
+    m.push({ label: 'Hide distracting items…', click: () => { useTab(tab); startZap(tab, { x: p.x, y: p.y }); } });
     sep();
   }
   if (extensions) {
@@ -3806,13 +3814,17 @@ const saveDownloads = debounceSave(() => writeJSON('downloads.json', downloads.f
 function loadDownloads() {
   for (const d of readJSON('downloads.json', [])) {
     if (!d || typeof d.path !== 'string' || typeof d.name !== 'string') continue;
-    downloads.push({ ...d, seen: true, wid: 0, missing: d.state === 'completed' && !fs.existsSync(d.path) });
+    downloads.push({ ...d, seen: true, wid: 0, missing: !!d.missing });
   }
+  checkDownloadFiles().then((c) => { if (c) push(); });
 }
-// Has a finished file been moved or deleted since? (Checked when you look at the list.)
-function checkDownloadFiles() {
+// Has a finished file been moved or deleted since? (Checked when you look at the list.) In the
+// background: a file on a network drive or an unplugged USB stick can take seconds to answer.
+async function checkDownloadFiles() {
+  const list = downloads.filter(d => d.state === 'completed' && typeof d.path === 'string');
+  const gone = await Promise.all(list.map(d => fs.promises.access(d.path).then(() => false, () => true)));
   let changed = false;
-  for (const d of downloads) if (d.state === 'completed') { const m = !fs.existsSync(d.path); if (m !== !!d.missing) { d.missing = m; changed = true; } }
+  list.forEach((d, i) => { if (gone[i] !== !!d.missing) { d.missing = gone[i]; changed = true; } });
   return changed;
 }
 const blockedDownloads = new Map();   // token -> { item, register, expire }: downloads held for having no click
@@ -4036,8 +4048,9 @@ function setupProtocol() {
       const fp = path.join(UI_DIR, name);
       const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
       const type = types[path.extname(fp)];
-      if (!type || name === 'preload.js' || name === 'preload.src.js' || name === 'toast-preload.js' || !fs.existsSync(fp)) return new Response('Not found', { status: 404 });
-      return new Response(fs.readFileSync(fp), { headers: { 'content-type': type + '; charset=utf-8' } });
+      if (!type || name === 'preload.js' || name === 'preload.src.js' || name === 'toast-preload.js') return new Response('Not found', { status: 404 });
+      let body; try { body = await fs.promises.readFile(fp); } catch { return new Response('Not found', { status: 404 }); }
+      return new Response(body, { headers: { 'content-type': type + '; charset=utf-8' } });
     }
     return new Response('Not found', { status: 404 });
   };
@@ -4079,6 +4092,7 @@ function zapCss(list) { return list.map(sel => `${sel}{display:none!important}`)
 function applyZaps(wc) {
   try {
     const list = settings.zaps[zapHost(wc.getURL())];
+    wc.__zapApplied = new Set(list || []);   // what this page load hides (Undo reloads only pages that hide it)
     if (list && list.length) wc.insertCSS(zapCss(list), { cssOrigin: 'user' }).catch(() => {});
   } catch {}
 }
@@ -4092,11 +4106,28 @@ async function startZap(tab, at) {
   if (!Array.isArray(sels) || !sels.length || !host) return;
   sels = sels.filter(x => typeof x === 'string' && x.length < 600);
   if (!sels.length) return;
-  try { wc.insertCSS(zapCss(sels), { cssOrigin: 'user' }); } catch {}
+  try { wc.insertCSS(zapCss(sels), { cssOrigin: 'user' }); for (const x of sels) (wc.__zapApplied || (wc.__zapApplied = new Set())).add(x); } catch {}
   if (isPrivateTab(tab)) return;   // private windows: hidden for this visit only
   settings.zaps[host] = [...new Set([...(settings.zaps[host] || []), ...sels])].slice(-200);
   saveSettings();
   if (ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: `${sels.length === 1 ? 'It stays' : 'They stay'} hidden on ${host}`, icon: 'eyeoff', ms: 6000, action: { zapUndo: { host, sels } } });
+}
+// "Hide this item": hides what was right-clicked at once and keeps it hidden on this site. Its
+// style is added so that Undo can take it back without reloading the page.
+async function hideAt(tab, at) {
+  if (!tab || !tab.view || !/^https?:/i.test(tab.url)) return;
+  const wc = tab.view.webContents, host = zapHost(tab.url);
+  const say = (o) => { const c = ctxOfTab(tab); const u = c && c.ui; if (u && !u.webContents.isDestroyed()) u.webContents.send('toast', o); };
+  let r = null;
+  try { r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: zapperCode.hideNow(at) }], true); } catch {}
+  if (r && r.big) return say({ text: 'That would hide most of the page. Try Hide distracting items… to pick a smaller part.', icon: 'eyeoff', ms: 6000 });
+  const sel = r && typeof r.sel === 'string' && r.sel.length < 600 ? r.sel : null;
+  if (!sel || !host || wc.isDestroyed()) return;
+  wc.insertCSS(zapCss([sel])).then((k) => { if (wc.isDestroyed()) return; (wc.__zapKeys || (wc.__zapKeys = new Map())).set(sel, k); }).catch(() => {});
+  if (isPrivateTab(tab)) return say({ text: 'Hidden for this visit', icon: 'eyeoff', ms: 5000 });
+  settings.zaps[host] = [...new Set([...(settings.zaps[host] || []), sel])].slice(-200);
+  saveSettings();
+  say({ text: `Hidden on ${host}`, icon: 'eyeoff', ms: 6000, action: { zapUndo: { host, sels: [sel] } } });
 }
 
 // ---------------------------------------------------------------------------
@@ -5499,7 +5530,11 @@ function setupIPC() {
     if (ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast-action', { token: toastToken, index: Number(i) });
     hideFloatingToast();
   });
-  on('downloads-seen', () => { let changed = checkDownloadFiles(); for (const d of downloads) if (!d.seen && d.state !== 'progressing') { d.seen = true; changed = true; } if (changed) push(); });
+  on('downloads-seen', () => {
+    let changed = false; for (const d of downloads) if (!d.seen && d.state !== 'progressing') { d.seen = true; changed = true; }
+    if (changed) push();
+    checkDownloadFiles().then((c) => { if (c) push(); });
+  });
   // Download it again (cancelled, failed, or deleted since).
   on('retry-download', (id) => {
     const i = downloads.findIndex(x => x.id === id); if (i < 0) return;
@@ -5596,8 +5631,20 @@ function setupIPC() {
     if (typeof host !== 'string' || !Array.isArray(sels) || !settings.zaps[host]) return;
     settings.zaps[host] = settings.zaps[host].filter(x => !sels.includes(x));
     if (!settings.zaps[host].length) delete settings.zaps[host];
+    // Pages where these were just hidden with "Hide this item" get them back in place; any other
+    // page of the site reloads to drop the saved hiding.
+    const back = (t) => {
+      const wc = t.view.webContents, keys = wc.__zapKeys;
+      if (!keys || !sels.every(x => keys.has(x))) return Promise.resolve(false);
+      for (const x of sels) { wc.removeInsertedCSS(keys.get(x)).catch(() => {}); keys.delete(x); }
+      return wc.executeJavaScriptInIsolatedWorld(1999, [{ code: zapperCode.unhide(sels) }], true).then(ok => ok === true, () => false);
+    };
     saveSettings();
-    for (const t of allTabs()) if (t.view && zapHost(t.url) === host) t.view.webContents.reload();
+    for (const t of allTabs()) {
+      if (!t.view || zapHost(t.url) !== host) continue;
+      const wc = t.view.webContents;
+      back(t).then((ok) => { if (!ok && !wc.isDestroyed() && wc.__zapApplied && sels.some(x => wc.__zapApplied.has(x))) wc.reload(); });
+    }
   });
   on('zap-clear', (origin) => {
     const host = zapHost(origin); if (!host || !settings.zaps[host]) return;

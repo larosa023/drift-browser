@@ -2,6 +2,26 @@
 // "Hide an element…". Hover highlights what's under the pointer, the mouse wheel picks a
 // bigger (up) or smaller (down) area, click hides it. Undo / Done in the little bar; Esc ends.
 // Resolves with the CSS selectors of what you hid, for Drift to keep hiding on this site.
+// A selector that finds this element again on the next visit: ids and readable class names
+// (not generated-looking ones), with positions only where needed.
+function selectorFor(el) {
+  const okName = (s) => /^[a-zA-Z_-][\w-]{1,50}$/.test(s) && !/\d{4,}|[a-f0-9]{8,}|^(css|sc|jsx|emotion)-/i.test(s);
+  const parts = [];
+  for (let e = el; e && e.nodeType === 1 && e !== document.documentElement; e = e.parentElement) {
+    if (e.id && okName(e.id)) { parts.unshift('#' + CSS.escape(e.id)); break; }
+    let p = e.tagName.toLowerCase();
+    const cls = [...e.classList].filter(okName).slice(0, 3);
+    if (cls.length) p += '.' + cls.map(c => CSS.escape(c)).join('.');
+    const par = e.parentElement;
+    if (par && [...par.children].filter(x => x !== e && x.matches(p)).length) p += `:nth-of-type(${[...par.children].filter(x => x.tagName === e.tagName).indexOf(e) + 1})`;
+    parts.unshift(p);
+    const s = parts.join(' > ');
+    try { if (document.querySelectorAll(s).length === 1 && parts.length >= 2) break; } catch {}
+    if (parts.length >= 7 || e === document.body) break;
+  }
+  return parts.join(' > ');
+}
+
 function zapper(start) {
   if (window.__driftZap) { window.__driftZap.finish(); return Promise.resolve(null); }
   return new Promise((resolve) => {
@@ -46,25 +66,6 @@ function zapper(start) {
       const name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + ([...el.classList].slice(0, 2).map(c => '.' + c).join(''));
       tag.textContent = `${name}  ${Math.round(r.width)}×${Math.round(r.height)}`;
       Object.assign(tag.style, { display: 'block', left: Math.max(4, r.left) + 'px', top: (r.top > 24 ? r.top - 22 : r.bottom + 4) + 'px' });
-    }
-    // A selector that finds this element again on the next visit: ids and readable class names
-    // (not generated-looking ones), with positions only where needed.
-    function selectorFor(el) {
-      const okName = (s) => /^[a-zA-Z_-][\w-]{1,50}$/.test(s) && !/\d{4,}|[a-f0-9]{8,}|^(css|sc|jsx|emotion)-/i.test(s);
-      const parts = [];
-      for (let e = el; e && e.nodeType === 1 && e !== document.documentElement; e = e.parentElement) {
-        if (e.id && okName(e.id)) { parts.unshift('#' + CSS.escape(e.id)); break; }
-        let p = e.tagName.toLowerCase();
-        const cls = [...e.classList].filter(okName).slice(0, 3);
-        if (cls.length) p += '.' + cls.map(c => CSS.escape(c)).join('.');
-        const par = e.parentElement;
-        if (par && [...par.children].filter(x => x !== e && x.matches(p)).length) p += `:nth-of-type(${[...par.children].filter(x => x.tagName === e.tagName).indexOf(e) + 1})`;
-        parts.unshift(p);
-        const s = parts.join(' > ');
-        try { if (document.querySelectorAll(s).length === 1 && parts.length >= 2) break; } catch {}
-        if (parts.length >= 7 || e === document.body) break;
-      }
-      return parts.join(' > ');
     }
     function zap() {
       if (!target) return;
@@ -114,4 +115,50 @@ function zapper(start) {
     if (start && typeof start.x === 'number') pickAt(start.x, start.y);
   });
 }
-module.exports = (start) => `(${zapper.toString()})(${JSON.stringify(start || null)})`;
+// "Hide this item" (right-click): hides what's under the pointer straight away, Safari style. It
+// picks the box the item sits in (an ad's image usually has a wrapper or two the same size) and
+// fades it out. Resolves with { sel } to keep hiding on this site, or { big: true } when that
+// would be most of the page.
+function hideNow(at) {
+  const vw = innerWidth, vh = innerHeight;
+  const usable = (el) => el && el.nodeType === 1 && el !== document.documentElement && el !== document.body;
+  let el = at ? document.elementFromPoint(at.x, at.y) : null;
+  if (!usable(el)) return Promise.resolve(null);
+  // An inline box (a link around an image) reports only its line; measure what it holds too.
+  const box = (e) => {
+    let r = e.getBoundingClientRect(), x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+    if (getComputedStyle(e).display === 'inline') { const g = document.createRange(); g.selectNodeContents(e); const c = g.getBoundingClientRect(); if (c.width && c.height) { x0 = Math.min(x0, c.left); y0 = Math.min(y0, c.top); x1 = Math.max(x1, c.right); y1 = Math.max(y1, c.bottom); } }
+    return { left: x0, top: y0, width: x1 - x0, height: y1 - y0 };
+  };
+  const area = (e) => { const r = box(e); return Math.max(1, r.width * r.height); };
+  // Up through wrappers that are barely bigger than what's inside them (link > picture > img).
+  for (let p = el.parentElement; usable(p) && area(p) <= area(el) * 1.6 && p.children.length <= 3; p = p.parentElement) el = p;
+  const r = box(el);
+  if (r.width * r.height > vw * vh * 0.6 || (r.width > vw * 0.95 && r.height > vh * 0.6)) return Promise.resolve({ big: true });
+  const sel = selectorFor(el);
+  if (!sel) return Promise.resolve(null);
+  const store = window.__driftHidden || (window.__driftHidden = {});
+  store[sel] = { el, prev: el.style.getPropertyValue('display'), prio: el.style.getPropertyPriority('display') };
+  const done = () => { el.style.setProperty('display', 'none', 'important'); return { sel }; };
+  if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(done());
+  el.style.setProperty('transform-origin', 'center');
+  const a = el.animate([{ opacity: 1, transform: 'scale(1)', filter: 'blur(0)' }, { opacity: 0, transform: 'scale(.86)', filter: 'blur(6px)' }],
+    { duration: 260, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+  return a.finished.then(() => { const out = done(); a.cancel(); el.style.removeProperty('transform-origin'); return out; }, done);
+}
+// Undo of the above while the page is still open: brings the items back with a fade.
+function unhide(sels) {
+  const store = window.__driftHidden || {};
+  let all = true;
+  for (const sel of sels) {
+    const h = store[sel];
+    if (!h || !h.el.isConnected) { all = false; continue; }
+    if (h.prev) h.el.style.setProperty('display', h.prev, h.prio); else h.el.style.removeProperty('display');
+    if (h.el.animate) h.el.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+    delete store[sel];
+  }
+  return all;
+}
+module.exports = (start) => `(() => { ${selectorFor.toString()}; return (${zapper.toString()})(${JSON.stringify(start || null)}); })()`;
+module.exports.hideNow = (at) => `(() => { ${selectorFor.toString()}; return (${hideNow.toString()})(${JSON.stringify(at || null)}); })()`;
+module.exports.unhide = (sels) => `(${unhide.toString()})(${JSON.stringify(sels || [])})`;

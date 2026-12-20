@@ -272,3 +272,29 @@ for (const variant of ['cjs/index.js', 'esm/index.mjs']) {
   fs.writeFileSync(f, s);
   console.log(`patch-deps: patched electron-chrome-extensions ${variant} (unloaded extension listener)`);
 }
+
+// electron-chrome-extensions (main process): extensions set their button's badge, title or icon
+// again on every tab change even when nothing changed (uBlock Origin re-sets its count each
+// time a page updates its title), and each one made every window's extension buttons ask for
+// their state again. A setting that leaves the value as it was now changes nothing.
+for (const variant of ['cjs/index.js', 'esm/index.mjs']) {
+  const f = path.join(__dirname, '..', 'node_modules', 'electron-chrome-extensions', 'dist', ...variant.split('/'));
+  if (!fs.existsSync(f)) continue;
+  let s = fs.readFileSync(f, 'utf8');
+  const MARK8 = '/* drift: unchanged action v1 */';
+  if (s.includes(MARK8)) continue;
+  const from = `      const action = this.getAction(extension.id);
+      if (tabId) {
+        const tabAction = action.tabs[tabId] || (action.tabs[tabId] = {});
+        Object.assign(tabAction, valueObj);`;
+  if (!s.includes(from)) throw new Error(`patch-deps: action setter changed in ${variant}; update scripts/patch-deps.js`);
+  s = s.replace(from, `      const action = this.getAction(extension.id);
+      ${MARK8}
+      { const holder = tabId ? action.tabs[tabId] : action;
+        if (holder && Object.prototype.hasOwnProperty.call(holder, propName) && holder[propName] === value && (value === undefined || value === null || typeof value !== 'object')) return; }
+      if (tabId) {
+        const tabAction = action.tabs[tabId] || (action.tabs[tabId] = {});
+        Object.assign(tabAction, valueObj);`);
+  fs.writeFileSync(f, s);
+  console.log(`patch-deps: patched electron-chrome-extensions ${variant} (unchanged action)`);
+}
