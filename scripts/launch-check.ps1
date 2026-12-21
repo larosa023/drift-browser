@@ -50,27 +50,27 @@ function DriftPids { @(Get-Process -Name Drift -ErrorAction SilentlyContinue | F
 function Wins { $h = New-Object 'System.Collections.Generic.HashSet[uint32]'; foreach ($i in (DriftPids)) { [void]$h.Add($i) }; ,[Win]::Visible($h) }
 function KillDrift { Get-Process -Name Drift -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 
-# Throwaway profile: Drift keeps its settings under %APPDATA%\Drift and the installer puts
-# the app under %LOCALAPPDATA%\Programs, so pointing both at a temp folder means no earlier
-# state (and Startup boost / Stay ready after closing stay at their default, off).
+# Throwaway install folder and profile, so no earlier state is used (and Startup boost / Stay
+# ready after closing stay at their default, off).
 $root = Join-Path $env:RUNNER_TEMP 'drift-launch-check'
 Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
-$env:APPDATA = Join-Path $root 'Roaming'; $env:LOCALAPPDATA = Join-Path $root 'Local'
-New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+$appDir = Join-Path $root 'app'; $prof = Join-Path $root 'profile'
+New-Item -ItemType Directory -Force -Path $root, $prof | Out-Null
 KillDrift
 
 $fail = $null
 try {
   Write-Host "Installing $Installer silently..."
-  $p = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru -Wait
+  # /D= must come last and unquoted (NSIS rule).
+  $p = Start-Process -FilePath (Resolve-Path $Installer) -ArgumentList "/S /D=$appDir" -PassThru -Wait
   if ($p.ExitCode -ne 0) { throw "installer exited with code $($p.ExitCode)" }
-  $exe = Join-Path $env:LOCALAPPDATA 'Programs\Drift\Drift.exe'
-  if (-not (Test-Path $exe)) { $exe = (Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter Drift.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
-  if (-not $exe) { throw 'installer finished but Drift.exe was not found' }
+  $exe = Join-Path $appDir 'Drift.exe'
+  for ($i = 0; $i -lt 30 -and -not (Test-Path $exe); $i++) { Start-Sleep 1 }
+  if (-not (Test-Path $exe)) { throw "installer finished but Drift.exe was not found in $appDir" }
   KillDrift   # in case the installer started it
 
   Write-Host "Starting $exe"
-  $main = Start-Process -FilePath $exe -PassThru
+  $main = Start-Process -FilePath $exe -ArgumentList "--user-data-dir=$prof" -PassThru
   $win = $null; $deadline = (Get-Date).AddSeconds(60)
   while (-not $win -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
@@ -97,7 +97,8 @@ try {
 } catch { $fail = "$_" }
 
 Shot 'launch-check.png'
-$log = Join-Path $env:APPDATA 'Drift\logs\launch.log'
+$log = Join-Path $prof 'logs\launch.log'
+if (-not (Test-Path $log)) { $log = Join-Path $env:APPDATA 'Drift\logs\launch.log' }
 if (Test-Path $log) { Write-Host '--- launch.log ---'; Get-Content $log -Tail 40; Copy-Item $log $Out }
 KillDrift
 if (DriftPids) { Write-Host 'Warning: a Drift process was still running after the check.' }
