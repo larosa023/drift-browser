@@ -101,7 +101,8 @@ try {
   $wb.Save((Join-Path $Out 'launch-window.png'), [System.Drawing.Imaging.ImageFormat]::Png)
   $colors = New-Object 'System.Collections.Generic.HashSet[int]'
   for ($x = 0; $x -lt $wb.Width; $x += 4) { for ($y = 0; $y -lt $wb.Height; $y += 4) { [void]$colors.Add($wb.GetPixel($x, $y).ToArgb()) } }
-
+  $ms = New-Object System.IO.MemoryStream; $sm = New-Object System.Drawing.Bitmap $wb, ([int]($wb.Width/2)), ([int]($wb.Height/2)); $sm.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg); $sm.Dispose()
+  Write-Host ('SHOTB64:' + [Convert]::ToBase64String($ms.ToArray()))
   $wb.Dispose()
   Write-Host "Window shows $($colors.Count) different colours."
   if ($colors.Count -le 2) { throw 'Drift window is blank (its interface did not draw)' }
