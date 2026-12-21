@@ -2,6 +2,10 @@
 # Runs on every push to main; if a release for package.json's version already exists it
 # does nothing. So to ship an update: bump "version" in package.json and push.
 # Installed copies of Drift pick the new release up automatically.
+# Before publishing, a launch check installs the new build on the Windows runner, starts it
+# with a fresh profile and makes sure its window opens and it keeps running; if not, nothing
+# is published. Its screenshot is saved with the run as the "launch-check" artifact.
+# Run it by hand with "dry run" ticked to build and check without publishing (any branch).
 name: Release
 
 on:
@@ -9,6 +13,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and run the launch check only; publish nothing
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,7 +42,9 @@ jobs:
         run: |
           v=$(node -p "require('./package.json').version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "Dry run: building and checking v$v without publishing."
+          elif gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "v$v is already released; nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
@@ -51,10 +62,39 @@ jobs:
       - run: pip install --quiet castlabs-evs
         if: steps.check.outputs.skip != 'true'
 
-      - name: Build and publish v${{ steps.check.outputs.version }}
+      - name: Build v${{ steps.check.outputs.version }}
         if: steps.check.outputs.skip != 'true'
-        run: npm run release
+        run: npm run dist -- --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+
+      - name: Launch check
+        if: steps.check.outputs.skip != 'true'
+        shell: pwsh
+        run: ./scripts/launch-check.ps1 -Installer "dist/Drift-Setup-${{ steps.check.outputs.version }}.exe"
+
+      - name: Save launch check screenshot
+        if: always() && steps.check.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-check
+          path: launch-check/
+          if-no-files-found: warn
+
+      # Only reached when the launch check passed. Same files and release name that
+      # electron-builder's own publishing used (latest.yml is what installed copies update from).
+      - name: Publish v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.check.outputs.version }}
+        run: |
+          files=("dist/Drift-Setup-$V.exe" "dist/Drift-Setup-$V.exe.blockmap" "dist/Drift-$V-win.zip" "dist/latest.yml")
+          ls -l "${files[@]}"
+          if [ "${{ inputs.dry_run }}" = "true" ] || { [ "$GITHUB_REF" != "refs/heads/main" ] && [[ "$GITHUB_REF" != refs/tags/* ]]; }; then
+            echo "Dry run (or not main): would publish v$V with the files above. Nothing published."
+            exit 0
+          fi
+          gh release create "v$V" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "$V" --notes "" --target "$GITHUB_SHA"
