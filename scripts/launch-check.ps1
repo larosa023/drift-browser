@@ -16,7 +16,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   public class W { public IntPtr H; public uint Pid; public string Cls, Title; public int Wd, Ht; }
@@ -93,6 +93,18 @@ try {
   if (-not $proc) { throw 'Drift closed (crashed) after showing its window' }
   if (-not $proc.Responding) { Start-Sleep 5; $proc.Refresh(); if (-not $proc.Responding) { throw 'Drift window is not responding (hung)' } }
   if (-not ($ws | Where-Object { $_.Cls -like 'Chrome_WidgetWin*' -and $_.Wd -ge 400 })) { throw 'Drift window disappeared' }
+  # A window that is one flat colour means Drift's interface never drew (blank or crashed page).
+  [Win]::SetForegroundWindow($win.H) | Out-Null; Start-Sleep -Milliseconds 500
+  $r = New-Object Win+RECT; [void][Win]::GetWindowRect($win.H, [ref]$r)
+  $wb = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $wg = [System.Drawing.Graphics]::FromImage($wb); $wg.CopyFromScreen($r.L, $r.T, 0, 0, $wb.Size); $wg.Dispose()
+  $wb.Save((Join-Path $Out 'launch-window.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+  $colors = New-Object 'System.Collections.Generic.HashSet[int]'
+  for ($x = 0; $x -lt $wb.Width; $x += 4) { for ($y = 0; $y -lt $wb.Height; $y += 4) { [void]$colors.Add($wb.GetPixel($x, $y).ToArgb()) } }
+
+  $wb.Dispose()
+  Write-Host "Window shows $($colors.Count) different colours."
+  if ($colors.Count -le 2) { throw 'Drift window is blank (its interface did not draw)' }
   Write-Host "Drift is running: $((DriftPids).Count) processes, window responding."
 } catch { $fail = "$_" }
 
