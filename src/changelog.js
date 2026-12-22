@@ -1,6 +1,14 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.34.0', date: '2026-12-22', items: [
+    ['new', 'Site tweaks. On YouTube, Twitch and X a tweaks button appears in the toolbar, next to the AI button, with a few switches for that site: skip sponsor segments, hide Shorts and remember playback speed on YouTube; always best quality and each channel\'s own volume on Twitch; open on Following, hide Premium and Grok upsells, and hide the side column on X. Hide Shorts and hide upsells start on, the rest off. The button isn\'t there on any other site.'],
+    ['changed', 'A new look for the new tab page: a big clock, and under it a thin wave in your theme colour with a dot that moves along it through the day. Your sites sit under the search box as plain icons, and the page leaves room for your wallpaper.'],
+    ['changed', 'Tabs move smoothly in the sidebar: new tabs ease in, a closed tab fades where it was while the rest slide up, and tabs you drag glide into place. Long titles fade out at the edge instead of ending in "…".'],
+    ['new', 'Show hidden items: on a site where you\'ve hidden something, right-click anywhere and choose Show hidden items to bring it all back.'],
+    ['faster', 'Less memory with lots of tabs: when more than 10 tabs are awake, the ones you haven\'t used for 5 minutes go to sleep first (never the one you\'re on, ones in split view, or ones playing sound). They come back when you click them.'],
+    ['new', 'Settings → Share memory between tabs of the same site (off unless you turn it on): tabs of one site run together, for about half the memory with many tabs of the same site open.'],
+  ] },
   { version: '1.33.16', date: '2026-12-19', items: [
     ['new', 'Hide this item: right-click an ad or anything else in the way (an image, a link, an ad in its own frame, or empty space around it) and choose Hide this item. It fades out and stays hidden every time you visit that site. Undo in the message that pops up brings it straight back without reloading the page.'],
     ['changed', 'Hide distracting items… (pick several things to hide, scroll for a bigger or smaller area) is now in every right-click menu on a website, not only when you right-click empty space.'],

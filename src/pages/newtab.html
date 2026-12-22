@@ -6,79 +6,83 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: drift:; connect-src drift:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
   :root { --accent: #ff6a3d; }
-  body.dark { --bg: #1b1b20; --fg: #ececf1; --muted: #8d8d99; --tile: rgba(255,255,255,.05); --tile-h: rgba(255,255,255,.09); --field: #26262d; --ring: rgba(255,255,255,.08); }
-  body.light { --bg: #fafafb; --fg: #1c1c22; --muted: #6b6b76; --tile: rgba(0,0,0,.04); --tile-h: rgba(0,0,0,.07); --field: #ffffff; --ring: rgba(0,0,0,.08); }
+  body.dark { --bg: #1b1b20; --fg: #ececf1; --muted: #8d8d99; --field: #26262d; --ring: rgba(255,255,255,.09); --ic: rgba(255,255,255,.06); }
+  body.light { --bg: #fafafb; --fg: #1c1c22; --muted: #6b6b76; --field: #ffffff; --ring: rgba(0,0,0,.09); --ic: rgba(0,0,0,.04); }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--fg); background: var(--bg);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--fg); background: var(--bg);
+    display: flex; flex-direction: column; justify-content: center; overflow: hidden;
   }
-  /* The accent glow is painted straight onto the page background: no extra layer or blur. */
-  body:not(.has-wp) {
-    background:
-      radial-gradient(56% 49% at 22% 22%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
-      radial-gradient(49% 42% at 85% 78%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-      var(--bg);
-  }
-  .wrap { width: min(620px, 88vw); margin-top: -8vh; }
-  .clock { font-size: 64px; font-weight: 300; letter-spacing: -2px; text-align: center; font-variant-numeric: tabular-nums; }
-  .greet { text-align: center; color: var(--muted); margin: 2px 0 28px; font-size: 15px; }
+  /* Drift's three waves, very faint, along the bottom of the page (not over a wallpaper). */
+  .swell { position: fixed; left: 0; right: 0; bottom: 0; height: 34vh; pointer-events: none; z-index: -1; color: var(--accent); opacity: .09; }
+  body.has-wp .swell { display: none; }
+  .col { width: min(640px, calc(100vw - 48px)); margin: -6vh 0 0 max(24px, 12vw); }
+  .clock { font-family: Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: 300; font-size: clamp(64px, 11vw, 112px); line-height: .9; letter-spacing: -.02em; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: .12em; }
+  .clock small { font-size: .26em; font-weight: 400; letter-spacing: .02em; color: var(--muted); }
+  /* The tide line: one wave, and the dot is where the day is (midnight at the left, midnight at the right). */
+  .tide { display: block; width: min(420px, 100%); height: 22px; margin: 14px 0 10px; overflow: visible; }
+  .tide path { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.5; stroke-linecap: round; }
+  .tide .past { stroke: var(--accent); stroke-opacity: .9; }
+  .tide circle { fill: var(--accent); }
+  .date { color: var(--muted); font-size: 15px; margin-bottom: 26px; }
   form {
-    display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 20px; border-radius: 16px;
-    background: var(--field); box-shadow: 0 0 0 1px var(--ring), 0 10px 30px rgba(0,0,0,.12);
-    transition: box-shadow .15s;
+    display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 18px; border-radius: 14px;
+    background: var(--field); box-shadow: 0 0 0 1px var(--ring); transition: box-shadow .15s;
   }
-  form:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 10px 30px rgba(0,0,0,.15); }
+  form:focus-within { box-shadow: 0 0 0 2px var(--accent); }
   form svg { color: var(--muted); flex: none; }
-  input { flex: 1; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 16px; }
+  input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 16px; }
   input::placeholder { color: var(--muted); }
-  .sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin-top: 28px; }
-  .site {
-    display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 10px; border-radius: 14px;
-    text-decoration: none; color: inherit; background: var(--tile); transition: background .12s, transform .12s;
-  }
-  .site { position: relative; }
-  .site:hover { background: var(--tile-h); transform: translateY(-1px); }
-  /* Remove button: faint until the tile is hovered, then clear and easy to hit */
-  .site .x {
-    position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; border: 0; border-radius: 50%;
-    display: grid; place-items: center; padding: 0; cursor: pointer;
-    background: transparent; color: var(--muted); opacity: 0; transition: opacity .12s, background .12s;
-  }
-  .site:hover .x { opacity: .75; }
-  .site .x:hover { opacity: 1; background: var(--field); color: var(--fg); box-shadow: 0 0 0 1px var(--ring); }
-  .site .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--field); box-shadow: 0 0 0 1px var(--ring); overflow: hidden; }
-  .site img { width: 20px; height: 20px; }
-  .site .l { font-weight: 700; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; text-transform: uppercase; }
+  .sites { display: flex; flex-wrap: wrap; gap: 14px 4px; margin: 30px 0 0 -12px; width: calc(100% + 24px); }
+  .site { position: relative; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 4px 6px; border-radius: 12px; text-decoration: none; color: inherit; outline: none; }
+  .site .ic { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: var(--ic); box-shadow: inset 0 0 0 1px var(--ring); overflow: hidden; transition: transform .14s cubic-bezier(.2,.8,.3,1.2), background .14s; }
+  .site:hover .ic, .site:focus-visible .ic { transform: translateY(-2px); background: color-mix(in srgb, var(--accent) 14%, var(--ic)); }
+  .site:focus-visible .ic { box-shadow: inset 0 0 0 1px var(--ring), 0 0 0 2px var(--accent); }
+  .site:active .ic { transform: scale(.94); }
+  .site img { width: 24px; height: 24px; }
+  .site .l { font-weight: 700; color: #fff; width: 100%; height: 100%; display: grid; place-items: center; text-transform: uppercase; font-size: 17px; }
   .site span { font-size: 12px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stat { position: fixed; bottom: 18px; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 12.5px; }
-  .stat b { color: var(--accent); font-weight: 600; }
+  .site:hover span { color: var(--fg); }
+  .site .x {
+    position: absolute; top: 2px; right: 8px; width: 20px; height: 20px; border: 0; border-radius: 50%;
+    display: grid; place-items: center; padding: 0; cursor: pointer;
+    background: var(--field); color: var(--muted); box-shadow: 0 0 0 1px var(--ring); opacity: 0; transition: opacity .12s;
+  }
+  .site:hover .x { opacity: .9; }
+  .site .x:hover { opacity: 1; color: var(--fg); }
+  .site.gone { opacity: 0; transform: scale(.9); transition: opacity .16s, transform .16s; }
+  .stat { position: fixed; bottom: 20px; left: max(24px, 12vw); color: var(--muted); font-size: 12.5px; }
+  .stat b { color: var(--fg); font-weight: 600; }
   /* wallpaper */
   #wp, #wp-tint { position: fixed; inset: 0; z-index: -2; display: none; background-size: cover; background-position: center; }
   #wp-tint { z-index: -1; }
   body.has-wp #wp, body.has-wp #wp-tint { display: block; }
-  body.has-wp.dark #wp-tint { background: rgba(10,10,14,var(--dim)); }
-  body.has-wp.light #wp-tint { background: rgba(250,250,252,var(--dim)); }
+  body.has-wp.dark #wp-tint { background: linear-gradient(90deg, rgba(10,10,14,calc(var(--dim) + .2)), rgba(10,10,14,var(--dim)) 55%); }
+  body.has-wp.light #wp-tint { background: linear-gradient(90deg, rgba(250,250,252,calc(var(--dim) + .2)), rgba(250,250,252,var(--dim)) 55%); }
   body.has-wp { background: #111; }
-  body.has-wp .clock, body.has-wp .greet { text-shadow: 0 2px 12px rgba(0,0,0,.35); }
-  body.has-wp.dark .greet, body.has-wp.dark .stat { color: rgba(255,255,255,.8); }
-  body.has-wp .site { background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(12px); }
-  body.has-wp .site:hover { background: color-mix(in srgb, var(--bg) 75%, transparent); }
-  body.has-wp .site span { color: var(--fg); }
+  body.has-wp .clock, body.has-wp .date { text-shadow: 0 2px 14px rgba(0,0,0,.35); }
+  body.has-wp.dark .date, body.has-wp.dark .stat, body.has-wp.dark .site span { color: rgba(255,255,255,.82); }
+  body.has-wp form { background: color-mix(in srgb, var(--field) 78%, transparent); backdrop-filter: blur(14px); }
+  body.has-wp .site .ic { background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(10px); }
+  @media (max-width: 560px) { .col { margin-left: 24px; } .stat { left: 24px; } }
+  @media (prefers-reduced-motion: reduce) { .site .ic, .site.gone { transition: none; } }
 </style>
 </head>
 <body class="dark">
   <div id="wp"></div><div id="wp-tint"></div>
-  <div class="wrap">
+  <svg class="swell" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5">
+    <path d="M0 150q150 70 300 0t300 0 300 0 300 0"/><path d="M0 200q150 70 300 0t300 0 300 0 300 0" opacity=".7"/><path d="M0 250q150 70 300 0t300 0 300 0 300 0" opacity=".45"/></g></svg>
+  <main class="col">
     <div class="clock" id="clock"></div>
-    <div class="greet" id="greet"></div>
-    <form id="f" autocomplete="off">
+    <svg class="tide" id="tide" viewBox="0 0 420 22" aria-hidden="true"><path id="wave" d="M2 11q26 -16 52 0t52 0 52 0 52 0 52 0 52 0 52 0 52 0"/><path class="past" id="past"/><circle id="dot" r="4.5" cx="2" cy="11"/></svg>
+    <div class="date" id="date"></div>
+    <form id="f" autocomplete="off" role="search">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
-      <input id="q" autofocus spellcheck="false">
+      <input id="q" autofocus spellcheck="false" aria-label="Search or type a web address">
     </form>
-    <div class="sites" id="sites"></div>
-  </div>
+    <nav class="sites" id="sites" aria-label="Your sites"></nav>
+  </main>
   <div class="stat" id="stat"></div>
 <script>
   const D = /*__DATA__*/null || { sites: [], accent: '#ff6a3d', dark: true, engine: 'Brave Search', searchUrl: 'https://search.brave.com/search?q=%s', blocked: 0 };
@@ -94,15 +98,22 @@
   const q = document.getElementById('q');
   q.placeholder = `Search ${D.engine} or type a URL`;
 
+  const wave = document.getElementById('wave'), past = document.getElementById('past'), dot = document.getElementById('dot');
+  const waveLen = wave.getTotalLength();
   function tick() {
     const d = new Date();
-    document.getElementById('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const h = d.getHours();
-    document.getElementById('greet').textContent =
-      (h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ' · ' +
-      d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(d);
+    const main = parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
+    const ap = (parts.find(p => p.type === 'dayPeriod') || {}).value || '';
+    const c = document.getElementById('clock'); c.textContent = main;
+    if (ap) { const sm = document.createElement('small'); sm.textContent = ap; c.append(sm); }
+    document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+    // Where the day is on the tide line, and the part already gone by in the accent colour.
+    const f = (d.getHours() * 60 + d.getMinutes()) / 1440, at = waveLen * f;
+    const pt = wave.getPointAtLength(at); dot.setAttribute('cx', pt.x.toFixed(1)); dot.setAttribute('cy', pt.y.toFixed(1));
+    past.setAttribute('d', wave.getAttribute('d')); past.style.strokeDasharray = `${at} ${waveLen}`;
   }
-  // Changes right on the minute (it used to be up to 15 s behind).
+  // Changes right on the minute.
   const next = () => setTimeout(() => { tick(); next(); }, 60000 - Date.now() % 60000 + 50);
   tick(); next();
 
@@ -134,7 +145,7 @@
     x.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
-      a.style.opacity = '0';
+      a.classList.add('gone');
       try {
         const r = await fetch('drift://newtab/hide?host=' + encodeURIComponent(s.host), { method: 'POST', headers: { 'x-drift-newtab': '1' } });
         if (r.ok) renderSites(await r.json());
@@ -162,7 +173,7 @@
     if (a) warmT = setTimeout(() => tell('warm', a.href), 120);
   });
   if (D.private) document.getElementById('stat').textContent = 'Private window · no history is kept, and cookies and site data are wiped when you close it';
-  else if (D.blocked) document.getElementById('stat').innerHTML = `<b>${D.blocked.toLocaleString()}</b> ads and trackers blocked this session`;
+  else if (D.blocked) document.getElementById('stat').innerHTML = `<b>${D.blocked.toLocaleString()}</b> ads and trackers blocked since Drift opened`;
 </script>
 </body>
 </html>

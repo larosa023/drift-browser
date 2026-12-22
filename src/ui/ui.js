@@ -71,7 +71,7 @@ function render() {
   b.classList.toggle('light', !S.dark);
   b.classList.toggle('hidden-bar', S.settings.sidebarHidden);
   b.classList.toggle('docked', !S.settings.sidebarHidden);
-  b.classList.toggle('over-palette', ['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'railpeek', 'bmpop', 'zoompop', 'castpop', 'ask'].includes(S.overlay));
+  b.classList.toggle('over-palette', ['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'railpeek', 'bmpop', 'zoompop', 'castpop', 'ask', 'tweakpop'].includes(S.overlay));
   b.classList.toggle('rail', !!S.settings.sidebarRail && !S.settings.sidebarHidden);
   b.classList.toggle('bm-on', !!S.settings.titleBar && !!S.settings.bookmarksBar);
   b.classList.toggle('over-peek', S.overlay === 'peek');
@@ -79,7 +79,7 @@ function render() {
   // Compact mode: the toolbar shows while the mouse is at the top edge, and stays while one of
   // its menus is open.
   const wasTop = b.classList.contains('over-top');
-  b.classList.toggle('over-top', !!S.settings.compact && ['peektop', 'extmenu', 'dlmenu', 'bmpop', 'siteinfo', 'zoompop', 'castpop'].includes(S.overlay));
+  b.classList.toggle('over-top', !!S.settings.compact && ['peektop', 'extmenu', 'dlmenu', 'bmpop', 'siteinfo', 'zoompop', 'castpop', 'tweakpop'].includes(S.overlay));
   if (!wasTop && b.classList.contains('over-top')) requestAnimationFrame(() => renderBookmarks());   // it measured nothing while hidden
   b.classList.toggle('no-titlebar', !S.settings.titleBar);
   renderSide();
@@ -159,6 +159,8 @@ function render() {
   if (S.overlay !== 'siteinfo') $('#siteinfo-wrap').hidden = true;
   if (S.overlay !== 'dlmenu') $('#dlmenu-wrap').hidden = true; else renderDlMenu();
   if (S.overlay !== 'zoompop') $('#zoompop-wrap').hidden = true;
+  if (S.overlay !== 'tweakpop') $('#tweakpop-wrap').hidden = true; else renderTweakPop();
+  { const tw = S.nav && S.nav.tweaks, b = $('#tb-tweaks'); b.hidden = !tw; if (tw) { const n = tw.items.filter(x => x.on).length; b.title = `Tweaks for ${tw.name} (${n} on)`; b.classList.toggle('on', n > 0); } }
   if (S.overlay !== 'castpop' && !$('#castpop-wrap').hidden && !pendingOverlay) closeCastPop(true);
   syncAsk();
   if (S.overlay !== 'railpeek' && document.body.classList.contains('rail-open') && !(pendingOverlay && pendingOverlay.mode === 'railpeek')) instantRail(() => document.body.classList.remove('rail-open', 'rail-in', 'rail-closing'));
@@ -243,7 +245,7 @@ function placeActions() {
 
 function applyHole() {
   const w = $('#wash');
-  if (S && ['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'railpeek', 'bmpop', 'zoompop', 'castpop', 'ask'].includes(S.overlay)) {
+  if (S && ['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'railpeek', 'bmpop', 'zoompop', 'castpop', 'ask', 'tweakpop'].includes(S.overlay)) {
     const { x, y, width: cw, height: ch } = content;
     w.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x}px ${y}px, ${x + cw}px ${y}px, ${x + cw}px ${y + ch}px, ${x}px ${y + ch}px, ${x}px ${y}px)`;
   } else w.style.clipPath = '';
@@ -253,11 +255,19 @@ function applyHole() {
 // dragging is never replaced mid-gesture: a rebuild would cancel the drag. While a drag is in
 // progress, updates wait until it ends.
 let tabsPending = false;
+// When tabs are added, closed or moved (not on every title or icon change), they animate: new
+// ones ease in, closed ones fade where they were while the rest slide into place.
+const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible';
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function syncKeyed(container, items) {
   const have = new Map([...container.children].filter(el => el.dataset.id).map(el => [el.dataset.id, el]));
+  const ids = items.map(it => String(it.id));
+  const changed = have.size && ids.join() !== [...have.keys()].join() && motionOK();
+  const before = changed ? new Map([...have.values()].map(el => [el, el.getBoundingClientRect()])) : null;
+  const born = [];
   items.forEach((it, i) => {
     let el = have.get(String(it.id));
-    if (!el) { el = document.createElement('div'); el.dataset.id = String(it.id); }
+    if (!el) { el = document.createElement('div'); el.dataset.id = String(it.id); born.push(el); }
     else have.delete(String(it.id));
     if (el.className !== it.cls) el.className = it.cls;
     if ((el.dataset.f || '') !== (it.f || '')) el.dataset.f = it.f || '';
@@ -267,8 +277,25 @@ function syncKeyed(container, items) {
     const at = container.children[i];
     if (at !== el) container.insertBefore(el, at || null);
   });
-  for (const el of have.values()) el.remove();
+  const gone = [...have.values()];
   for (const el of [...container.children]) if (!el.dataset.id && !el.classList.contains('keep')) el.remove();   // stray drop markers
+  // Lots at once (switching workspace, the first draw): no animation, it would only be busy.
+  if (!changed || born.length + gone.length > 6) { for (const el of gone) el.remove(); return; }
+  const box = container.getBoundingClientRect();
+  for (const el of gone) {
+    const r = before.get(el);
+    if (!r || !r.height) { el.remove(); continue; }
+    delete el.dataset.id; el.classList.add('keep', 'leaving');
+    Object.assign(el.style, { position: 'absolute', left: (r.left - box.left + container.scrollLeft) + 'px', top: (r.top - box.top + container.scrollTop) + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none' });
+    container.appendChild(el);
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+  }
+  for (const [el, a] of before) {
+    if (!el.isConnected || !el.dataset.id) continue;
+    const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) > .5 || Math.abs(dy) > .5) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 210, easing: EASE });
+  }
+  for (const el of born) el.animate([{ opacity: 0, transform: 'translateX(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
 }
 function renderTabs() {
   if (dragId != null) { tabsPending = true; return; }
@@ -638,6 +665,34 @@ $('#a-star').onclick = () => send('bm-toggle');
 $('#a-dark').onclick = () => send('force-dark-site');
 $('#a-reader').onclick = () => send('reader');
 $('#a-nodl').onclick = () => send('toggle-nodl-site');
+// Site tweaks: the toolbar button (only on YouTube, Twitch and X) opens this list of switches.
+function renderTweakPop() {
+  const tw = S && S.nav && S.nav.tweaks, m = $('#tweakpop');
+  if (!tw) { closeTweakPop(); return; }
+  setHTML(m, `<div class="twp-head">Tweaks for ${esc(tw.name)}</div>` + tw.items.map(x => `
+    <button class="twp-row" data-tweak="${esc(x.id)}" data-on="${x.on}" role="switch" aria-checked="${x.on}">
+      <span class="twp-t"><b>${esc(x.name)}</b><small>${esc(x.desc)}</small></span><span class="switch ${x.on ? 'on' : ''}"></span>
+    </button>`).join('') + `<div class="twp-foot">Only on ${esc(tw.name)}. Changes apply straight away.</div>`);
+}
+function openTweakPop() {
+  const r = $('#tb-tweaks').getBoundingClientRect(), m = $('#tweakpop');
+  renderTweakPop();
+  m.style.left = Math.max(8, Math.min(window.innerWidth - 340, r.right - 320)) + 'px';
+  m.style.top = (r.bottom + 8) + 'px';
+  $('#tweakpop-wrap').hidden = false;
+  raiseOverlay('tweakpop');
+  setTimeout(() => m.focus({ preventScroll: true }), 0);
+}
+function closeTweakPop() { pendingOverlay = null; $('#tweakpop-wrap').hidden = true; if (S && S.overlay === 'tweakpop') send('overlay', null); }
+$('#tb-tweaks').onclick = (e) => { e.stopPropagation(); if (S && S.overlay === 'tweakpop') closeTweakPop(); else openTweakPop(); };
+$('#tweakpop').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-tweak]'); if (!row) return;
+  const on = row.dataset.on !== 'true';
+  row.dataset.on = String(on); row.setAttribute('aria-checked', String(on)); row.querySelector('.switch').classList.toggle('on', on);
+  send('tweak-set', row.dataset.tweak, on);
+});
+$('#tweakpop-wrap').addEventListener('mousedown', (e) => { if (e.target.id === 'tweakpop-wrap') closeTweakPop(); });
+document.addEventListener('keydown', (e) => { if (S && S.overlay === 'tweakpop' && e.key === 'Escape') closeTweakPop(); });
 // Zoom popover under the address bar's zoom button.
 function openZoomPop() {
   const r = $('#a-zoom').getBoundingClientRect(), m = $('#zoompop');
@@ -760,6 +815,7 @@ function overlayVisible(mode) {
     case 'dlmenu': return !$('#dlmenu-wrap').hidden;
     case 'bmpop': return !$('#bmpop-wrap').hidden;
     case 'zoompop': return !$('#zoompop-wrap').hidden;
+    case 'tweakpop': return !$('#tweakpop-wrap').hidden;
     case 'castpop': return !$('#castpop-wrap').hidden;
     case 'ask': return !$('#ask-wrap').hidden;
     default: return true;   // palette, modal and peek are drawn straight from the state
@@ -1073,7 +1129,8 @@ function renderSettings() {
       ${S.canBoost ? `<div class="row"><span class="lbl">Stay ready after closing<small>Closing Drift keeps it running in the background with its window ready, so it opens almost instantly every time, not just the first time. Your tabs go to sleep, so nothing keeps playing. Uses about 450 MB while closed. To quit fully, right-click the close button and choose Quit Drift, or press Ctrl+Shift+Q</small></span>${sw('keepRunning', s.keepRunning)}</div>` : ''}
       <div class="row"><span class="lbl">Workspaces<small>Separate sets of tabs (like Work and Personal), switched at the top of the sidebar. Essentials are shared by all of them</small></span>${sw('workspaces', s.workspaces)}</div>
       <div class="row"><span class="lbl">Tab previews<small>Rest the pointer on a tab to see its page</small></span>${sw('tabPreviews', s.tabPreviews)}</div>
-      <div class="row"><span class="lbl">Sleep inactive tabs<small>Frees memory; tabs reload when you open them</small></span>${sw('sleepTabs', s.sleepTabs)}</div>
+      <div class="row"><span class="lbl">Sleep inactive tabs<small>Frees memory; tabs reload when you open them. With more than 10 tabs awake, ones you haven't used for 5 minutes sleep first</small></span>${sw('sleepTabs', s.sleepTabs)}</div>
+      <div class="row"><span class="lbl">Share memory between tabs of the same site<small>Tabs of one site (say, several YouTube tabs) run together: much less memory with many tabs open. A busy tab can slow its neighbours on the same site, and several streams at once may stutter. Takes effect after restarting Drift</small></span>${sw('shareProcesses', s.shareProcesses)}</div>
       <div class="row"><span class="lbl">Allow WebGPU<small>For 3D and AI sites that need it. Off by default: on some PCs, setting it up for a site freezes the window for a few seconds (Twitch asks for it on every load). Takes effect after restarting Drift.</small></span>${sw('webgpu', s.webgpu)}</div>
       ${s.sleepTabs ? `<div class="row"><span class="lbl">Sleep after</span><select data-sel="sleepMinutes" data-num>
         ${[5, 10, 20, 30, 60, 120].map(m => `<option value="${m}" ${m === s.sleepMinutes ? 'selected' : ''}>${m < 60 ? m + ' min' : m / 60 + ' hr'}</option>`).join('')}</select></div>` : ''}
@@ -1905,6 +1962,7 @@ window.drift.on('toast', (t) => {
   const actions = [];
   if (t.action && t.action.bm) actions.push({ label: t.action.label, run: () => { const b = findBm(t.action.bm); if (b) editBookmark(b); } });
   if (t.action && t.action.update) actions.push({ label: t.action.label, run: () => send('update-install') });
+  if (t.action && t.action.sbUndo) actions.push({ label: 'Undo', run: () => send('sb-undo', t.action.sbUndo.wc, t.action.sbUndo.at) });
   if (t.action && t.action.zapUndo) actions.push({ label: 'Undo', run: () => send('zap-undo', t.action.zapUndo.host, t.action.zapUndo.sels) });
   if (t.action && t.action.reloadTab) actions.push({ label: 'Reload', run: () => send('reload-tab', t.action.reloadTab) });
   if (t.action && t.action.shot) actions.push({ label: 'Show file', run: () => send('shot-show', t.action.shot) });

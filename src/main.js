@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS = {
   offerPasswords: true,
   zoomLevels: {},            // { host: zoom factor } for sites you zoomed
   zaps: {},                  // { host: [CSS selectors] } parts of sites you chose to hide (element zapper)
+  tweaks: {},                // site tweaks you switched from their default ({ 'yt.shorts': false, … }; see tweaks.js)
   pageStyle: 'flush',        // 'flush': the page runs to the window's edges · 'floating': a gap and rounded corners around it
   corners: 10,               // corner rounding of floating pages (px)
   uiFont: 'default',         // the interface's font (see UI_FONTS in ui.js)
@@ -89,6 +90,7 @@ const DEFAULT_SETTINGS = {
   blockSites: [],            // blocked sites: nothing from them loads at all, not even inside other pages
   blockedSites: [],          // no-download sites: nothing downloads while you're on them (or from them), subdomains included
   webgpu: false,             // offer WebGPU to sites (off: requesting it froze the window for seconds on some PCs)
+  shareProcesses: false,     // tabs of the same site share one process (much less memory with many tabs; set at startup)
   blockPopups: true,         // pop-up blocker (see popupVerdict)
   cleanLinks: true,          // strip tracking parameters from links you copy (ui/cleanurl.js)
   tabPreviews: true,         // preview card when the pointer rests on a tab
@@ -572,6 +574,7 @@ function pushOne() {
         darkSite: t ? !settings.forceDarkOff.includes(hostOf(t.url)) : true,
         noDl: t ? isBlockedUrl(t.url) : false,
         zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100,
+        tweaks: t ? siteTweaks.forUrl(t.url, settings.tweaks) : null,
       },
       settings: uiSettings,
       blockRestart: JSON.stringify(settings.blockSites || []) !== BLOCK_AT_START,
@@ -940,7 +943,7 @@ function layout() {
 function setOverlay(mode, keepFocus) {
   overlay = mode;
   layout();
-  if (['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'bmpop', 'zoompop', 'castpop', 'ask'].includes(mode)) ui.webContents.focus();
+  if (['palette', 'modal', 'extmenu', 'siteinfo', 'dlmenu', 'bmpop', 'zoompop', 'castpop', 'ask', 'tweakpop'].includes(mode)) ui.webContents.focus();
   else if (!keepFocus) focusPage();   // keepFocus: an extension popup just opened and must keep focus
   push();
 }
@@ -1155,7 +1158,7 @@ function wireTab(tab, wc) {
   });
   wc.on('did-redirect-navigation', (d) => { if (d.isMainFrame) notePendingNav(d.url, wc.id); });
   // Parts of the site you hid with the zapper stay hidden (set as soon as the page exists).
-  wc.on('dom-ready', () => { applyZaps(wc); applyScrollbars(wc); });
+  wc.on('dom-ready', () => { applyZaps(wc); applyScrollbars(wc); applyTweakCss(wc); });
   wc.on('did-navigate', (_e, url) => {
     tab.__volReloadOffered = false; tab.__volReached = false;
     if (hostOf(url) !== tab.iconHost) tab.iconHost = '';
@@ -1943,23 +1946,41 @@ function togglePin(id) {
 }
 
 // Put background tabs to sleep to save memory (like Brave/Zen tab sleeping).
-setInterval(() => {
+// With lots of tabs awake, the ones you haven't used for a few minutes sleep sooner, oldest
+// first, so only the most recent AWAKE_KEEP stay loaded (on top of the usual sleep timer).
+const AWAKE_KEEP = 10, BUSY_SLEEP_MS = 5 * 60000;
+function sleepIdleTabs() {
   if (!settings || !settings.sleepTabs) return;
-  const cutoff = Date.now() - settings.sleepMinutes * 60000;
-  let slept = false;
+  const now = Date.now(), cutoff = now - settings.sleepMinutes * 60000;
+  const awake = [];   // { t, free }: free = may sleep (not on screen, not playing)
   forEachWin(() => {
     for (const t of tabs) {
+      if (!t.view) continue;
       const sp = splitOf(t.id), g = gridOf(t.id);
-      if ((sp && sp === splitOf(activeId)) || (g && g === gridOf(activeId))) continue;
-      if (t.id !== activeId && t.view && !t.audible && t.lastActive < cutoff) {
-        // Keep its back/forward history for when it wakes (ensureView restores it).
-        try { const h = t.view.webContents.navigationHistory; t.sleepHistory = { entries: h.getAllEntries(), index: h.getActiveIndex() }; } catch {}
-        destroyView(t); slept = true;
-      }
+      const shown = t.id === activeId || (sp && sp === splitOf(activeId)) || (g && g === gridOf(activeId));
+      awake.push({ t, free: !shown && !t.audible });
     }
   });
-  if (slept) push();
-}, 60000);
+  const sleepers = new Set(awake.filter(a => a.free && a.t.lastActive < cutoff).map(a => a.t));
+  let extra = awake.length - sleepers.size - AWAKE_KEEP;
+  if (extra > 0) {
+    for (const a of awake.filter(a => a.free && !sleepers.has(a.t) && a.t.lastActive < now - BUSY_SLEEP_MS).sort((x, y) => x.t.lastActive - y.t.lastActive)) {
+      if (extra-- <= 0) break;
+      sleepers.add(a.t);
+    }
+  }
+  if (!sleepers.size) return;
+  forEachWin(() => {
+    for (const t of tabs) {
+      if (!sleepers.has(t) || !t.view) continue;
+      // Keep its back/forward history for when it wakes (ensureView restores it).
+      try { const h = t.view.webContents.navigationHistory; t.sleepHistory = { entries: h.getAllEntries(), index: h.getActiveIndex() }; } catch {}
+      destroyView(t);
+    }
+  });
+  push();
+}
+setInterval(sleepIdleTabs, 60000);
 
 // ---------------------------------------------------------------------------
 // Multiviewer: 2–4 tabs on screen at once in one window (cur.grid = { ids, layout, audio }).
@@ -2575,6 +2596,8 @@ function pageContextMenu(tab, wc, p) {
     sep();
     m.push({ label: 'Hide this item', click: () => { useTab(tab); hideAt(tab, { x: p.x, y: p.y }); } });
     m.push({ label: 'Hide distracting items…', click: () => { useTab(tab); startZap(tab, { x: p.x, y: p.y }); } });
+    const hid = (settings.zaps[zapHost(tab.url)] || []).length;
+    if (hid) m.push({ label: `Show hidden items (${hid})`, click: () => showHidden(tab) });
     sep();
   }
   if (extensions) {
@@ -4061,6 +4084,7 @@ function setupProtocol() {
 // Element zapper: hide parts of a site for good (settings.zaps, per site).
 // ---------------------------------------------------------------------------
 const zapperCode = require('./zapper.js');
+const siteTweaks = require('./tweaks.js');
 const zapHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 // Page scrollbars in Drift's style: a slim rounded bar that takes the theme's accent when you
 // grab it. Sites that style their own scrollbars keep theirs.
@@ -4111,6 +4135,65 @@ async function startZap(tab, at) {
   settings.zaps[host] = [...new Set([...(settings.zaps[host] || []), ...sels])].slice(-200);
   saveSettings();
   if (ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: `${sels.length === 1 ? 'It stays' : 'They stay'} hidden on ${host}`, icon: 'eyeoff', ms: 6000, action: { zapUndo: { host, sels } } });
+}
+// Site tweaks (tweaks.js): style tweaks are added here and can be taken back without a reload;
+// the ones with code ask for their switches from the page (see 'drift-tweaks' below).
+function applyTweakCss(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  let url = ''; try { url = wc.getURL(); } catch {}
+  const site = siteTweaks.siteOf(url);
+  wc.__tweakKeys = new Map();
+  if (!site) return;
+  for (const t of siteTweaks.TWEAKS) {
+    if (t.site !== site.id || !t.css || !siteTweaks.isOn(settings.tweaks, t.id)) continue;
+    wc.insertCSS(t.css).then((k) => { if (!wc.isDestroyed() && wc.__tweakKeys) wc.__tweakKeys.set(t.id, k); }).catch(() => {});
+  }
+}
+function setTweak(id, on) {
+  const t = siteTweaks.TWEAKS.find(x => x.id === id); if (!t || typeof on !== 'boolean') return;
+  if (on === t.on) delete settings.tweaks[id]; else settings.tweaks[id] = on;
+  saveSettings();
+  for (const tab of allTabs()) {
+    if (!tab.view) continue;
+    const wc = tab.view.webContents, site = siteTweaks.siteOf(tab.url);
+    if (!site || site.id !== t.site || wc.isDestroyed()) continue;
+    if (t.css) {
+      const keys = wc.__tweakKeys || (wc.__tweakKeys = new Map());
+      if (on && !keys.has(t.id)) wc.insertCSS(t.css).then((k) => { if (!wc.isDestroyed()) keys.set(t.id, k); }).catch(() => {});
+      if (!on && keys.has(t.id)) { wc.removeInsertedCSS(keys.get(t.id)).catch(() => {}); keys.delete(t.id); }
+    } else wc.send('drift-tweaks', tweaksOnFor(tab.url));
+  }
+  push();
+}
+const tweaksOnFor = (url) => { const s = siteTweaks.siteOf(url); return s ? siteTweaks.TWEAKS.filter(t => t.site === s.id && !t.css && siteTweaks.isOn(settings.tweaks, t.id)).map(t => t.id) : []; };
+// SponsorBlock: asked by the first 4 characters of the video id's SHA-256, so the server never
+// learns which video you're watching. Results are kept for the session.
+const sbCache = new Map();
+async function sponsorSegments(vid) {
+  if (sbCache.has(vid)) return sbCache.get(vid);
+  const prefix = require('crypto').createHash('sha256').update(vid).digest('hex').slice(0, 4);
+  let segs = [];
+  try {
+    const r = await net.fetch(`https://sponsor.ajay.app/api/skipSegments/${prefix}?categories=${encodeURIComponent(JSON.stringify(['sponsor', 'selfpromo']))}`, { headers: { accept: 'application/json' } });
+    if (r.ok) {
+      const list = await r.json();
+      const hit = Array.isArray(list) && list.find(x => x && x.videoID === vid);
+      if (hit && Array.isArray(hit.segments)) segs = hit.segments.filter(x => x && Array.isArray(x.segment) && x.segment.length === 2 && x.actionType !== 'mute' && x.actionType !== 'full')
+        .map(x => [Number(x.segment[0]), Number(x.segment[1]), String(x.category || 'sponsor')]).filter(x => isFinite(x[0]) && x[1] > x[0] + 0.5).slice(0, 20);
+    } else if (r.status !== 404) return [];   // try again next time
+  } catch { return []; }
+  sbCache.set(vid, segs); if (sbCache.size > 100) sbCache.delete(sbCache.keys().next().value);
+  return segs;
+}
+
+// Brings back everything you hid on this tab's site (pages of that site reload).
+function showHidden(tab) {
+  const host = zapHost(tab.url), n = (settings.zaps[host] || []).length;
+  if (!host || !n) return;
+  delete settings.zaps[host]; saveSettings();
+  for (const t of allTabs()) if (t.view && zapHost(t.url) === host) t.view.webContents.reload();
+  const c = ctxOfTab(tab), u = c && c.ui;
+  if (u && !u.webContents.isDestroyed()) u.webContents.send('toast', { text: `${n === 1 ? 'The hidden item is' : `All ${n} hidden items are`} back on ${host}`, icon: 'eye', ms: 5000 });
 }
 // "Hide this item": hides what was right-clicked at once and keeps it hidden on this site. Its
 // style is added so that Undo can take it back without reloading the page.
@@ -4543,6 +4626,7 @@ function setSetting(key, value) {
   if (key === 'compact') updateCompactWatch();
   if (['scrollbars', 'accent', 'palette'].includes(key)) refreshScrollbars();
   if (key === 'webgpu' && ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: 'Restart Drift to apply the WebGPU setting.', icon: 'info' });
+  if (key === 'shareProcesses' && ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: 'Restart Drift to apply this.', icon: 'info' });
   if (key === 'workspaces') setWorkspacesOn(!!value);
   if (key === 'startupBoost') applyStartupBoost();
   if (key === 'theme') nativeTheme.themeSource = value;
@@ -5210,6 +5294,17 @@ function setupPageIPC() {
     if (!wcToTab.has(e.sender.id)) return '';
     try { return e.senderFrame ? e.senderFrame.url : ''; } catch { return ''; }
   };
+  // Site tweaks: the page script asks which code tweaks are on for its site (main frame only).
+  ipcMain.handle('drift-tweaks', (e) => { if (!e.senderFrame || e.senderFrame.parent) return []; const url = frameUrl(e); return /^https:/.test(url) ? tweaksOnFor(url) : []; });
+  ipcMain.handle('sb-segments', async (e, vid) => {
+    const url = frameUrl(e); if (!siteTweaks.siteOf(url) || siteTweaks.siteOf(url).id !== 'youtube' || !siteTweaks.isOn(settings.tweaks, 'yt.sponsor')) return [];
+    return typeof vid === 'string' && /^[\w-]{11}$/.test(vid) ? sponsorSegments(vid) : [];
+  });
+  ipcMain.on('sb-skipped', (e, cat, from) => {
+    const tab = wcToTab.get(e.sender.id); if (!tab || typeof from !== 'number') return;
+    const c = ctxOfTab(tab), u = c && c.ui; if (!u || u.webContents.isDestroyed()) return;
+    u.webContents.send('toast', { text: cat === 'selfpromo' ? 'Skipped self-promotion' : 'Skipped a sponsor segment', icon: 'skip', ms: 4000, action: { sbUndo: { wc: e.sender.id, at: from } } });
+  });
   ipcMain.handle('pw-accounts', (e) => {
     const url = frameUrl(e); if (!/^https?:/.test(url)) return [];
     return passwords.forUrl(url).map(x => ({ id: x.id, username: x.username }));
@@ -5424,7 +5519,7 @@ function setupIPC() {
   on('site-shields', () => toggleSiteShields());
   on('zoom', (d) => zoom(d));
   on('set', (key, value) => {
-    if (!(key in DEFAULT_SETTINGS) || ['permissions', 'bounds', 'shieldsAllow', 'popupAllow', 'wsList', 'hiddenActions', 'pinnedActions', 'hiddenSites', 'unpacked', 'forceDarkOff', 'blockedSites', 'blockSites', 'zoomLevels', 'removedExtensions', 'sidePanel', 'zaps'].includes(key)) return;
+    if (!(key in DEFAULT_SETTINGS) || ['permissions', 'bounds', 'shieldsAllow', 'popupAllow', 'wsList', 'hiddenActions', 'pinnedActions', 'hiddenSites', 'unpacked', 'forceDarkOff', 'blockedSites', 'blockSites', 'zoomLevels', 'removedExtensions', 'sidePanel', 'zaps', 'tweaks'].includes(key)) return;
     if (key === 'shields') return setShieldsGlobal(!!value);
     if (key === 'shieldsEngine') return setShieldsEngine(value === 'builtin' ? 'builtin' : 'ubo');
     // Look settings: only known values.
@@ -5627,6 +5722,8 @@ function setupIPC() {
   on('cast-sync', () => sendCast());
   on('cast-tab', () => { const t = castSt.s && findTab(castSt.s.tabId); if (t) { const c = ctxOfTab(t); if (c) { useWin(c); activate(t.id); c.win.focus(); } } });
   // Show everything you hid on this site again.
+  on('tweak-set', (id, on) => setTweak(String(id), on));
+  on('sb-undo', (wcId, at) => { const w = webContents.fromId(Number(wcId)); if (w && !w.isDestroyed() && wcToTab.has(w.id) && typeof at === 'number') w.send('sb-undo', at); });
   on('zap-undo', (host, sels) => {
     if (typeof host !== 'string' || !Array.isArray(sels) || !settings.zaps[host]) return;
     settings.zaps[host] = settings.zaps[host].filter(x => !sels.includes(x));
@@ -6063,8 +6160,10 @@ let BLOCK_AT_START = '[]';   // the list in force since startup (Settings offers
   }
 }
 {
-  let gpuOn = false;
-  try { gpuOn = !!JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).webgpu; } catch {}
+  let gpuOn = false, share = false;
+  try { const st = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); gpuOn = !!st.webgpu; share = !!st.shareProcesses; } catch {}
+  // Tabs of the same site in one process: with a dozen tabs of one site, about half the memory.
+  if (share) app.commandLine.appendSwitch('process-per-site');
   app.commandLine.appendSwitch('disable-features', ['HardwareMediaKeyHandling', ...(gpuOn ? [] : ['WebGPUService'])].join(','));
 }
 // Faster downloads: fetch large files over several connections at once (Chromium's parallel

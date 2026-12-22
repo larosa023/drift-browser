@@ -290,3 +290,112 @@ if (IS_WEB_PAGE && location.hostname === 'chromewebstore.google.com') {
   const start = () => { sweep(); new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 }
+
+// ---------------------------------------------------------------------------
+// Site tweaks that need code (toolbar → tweaks button; list in tweaks.js). Only on these
+// sites, only in the page's main frame, and each one only while you have it switched on.
+// ---------------------------------------------------------------------------
+if (IS_WEB_PAGE && location.protocol === 'https:' && window === window.top && /(^|\.)(youtube\.com|twitch\.tv|x\.com|twitter\.com)$/.test(location.hostname)) {
+  let on = new Set(), started = false;
+  const has = (id) => on.has(id);
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const apply = (list) => { on = new Set(Array.isArray(list) ? list : []); if (!started) { started = true; start(); } early(); };
+  ipcRenderer.invoke('drift-tweaks').then(apply, () => {});
+  ipcRenderer.on('drift-tweaks', (_e, list) => apply(list));
+  const host = location.hostname;
+  const isYT = /youtube\.com$/.test(host), isTW = /twitch\.tv$/.test(host), isX = /(x|twitter)\.com$/.test(host);
+
+  // Things that have to be in place before the site's player starts.
+  function early() {
+    if (isTW && has('tw.quality')) store.set('video-quality', { default: 'chunked' });   // chunked = Source
+    if (isTW && has('tw.volume')) { const v = twSaved(); if (v != null) store.set('volume', v); }
+  }
+
+  // --- YouTube: sponsor segments and playback speed
+  let vid = '', segs = [], skipped = new Set(), undone = new Set(), metaAt = 0, ownRate = false;
+  const ytVideoId = () => { const u = new URL(location.href); return u.pathname === '/watch' ? (u.searchParams.get('v') || '') : ((u.pathname.match(/^\/(?:shorts|live)\/([\w-]{11})/) || [])[1] || ''); };
+  const mainVideo = (el) => el && el.tagName === 'VIDEO' && (el.classList.contains('html5-main-video') || el.closest('#movie_player, .html5-video-player'));
+  const adShowing = () => !!document.querySelector('.ad-showing');
+  function ytMeta(v) {
+    metaAt = Date.now();
+    const id = ytVideoId();
+    if (id !== vid) {
+      vid = id; segs = []; skipped = new Set(); undone = new Set();
+      if (id && has('yt.sponsor')) ipcRenderer.invoke('sb-segments', id).then((s) => { if (vid === id && Array.isArray(s)) segs = s; }, () => {});
+    }
+    if (has('yt.speed') && !adShowing()) {
+      const r = store.get('drift-yt-speed', 1);
+      if (r !== 1 && r >= 0.25 && r <= 4) setTimeout(() => { if (v.playbackRate !== r) { ownRate = true; v.playbackRate = r; } }, 300);
+    }
+  }
+  function ytTime(v) {
+    if (!has('yt.sponsor') || !segs.length || adShowing() || v.paused) return;
+    const t = v.currentTime;
+    for (const [s, e, cat] of segs) {
+      const key = s.toFixed(1);
+      if (t >= s && t < e - 0.4 && !skipped.has(key) && !undone.has(key)) {
+        skipped.add(key); v.currentTime = Math.min(e, v.duration || e);
+        ipcRenderer.send('sb-skipped', cat, s);
+        break;
+      }
+    }
+  }
+  function ytRate(v) {
+    if (ownRate) { ownRate = false; return; }
+    if (!has('yt.speed') || adShowing() || Date.now() - metaAt < 1500) return;   // YouTube resets to 1× for each new video
+    store.set('drift-yt-speed', v.playbackRate);
+  }
+  ipcRenderer.on('sb-undo', (_e, at) => {
+    const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+    if (!v || typeof at !== 'number') return;
+    undone.add(at.toFixed(1)); v.currentTime = at;
+  });
+
+  // --- Twitch: each channel's volume
+  const TW_RESERVED = /^(directory|videos|clips|search|settings|subscriptions|inventory|wallet|drops|downloads|jobs|p|u|turbo|friends|moderator|popout|embed)$/i;
+  const twChannel = () => { const s = location.pathname.split('/')[1] || ''; return /^[a-z0-9_]{3,25}$/i.test(s) && !TW_RESERVED.test(s) ? s.toLowerCase() : ''; };
+  const twSaved = () => { const c = twChannel(), m = store.get('drift-tw-vol', {}); return c && typeof m[c] === 'number' ? m[c] : null; };
+  let twOwn = false, twChan = '';
+  function twMeta(v) {
+    twChan = twChannel();
+    const s = has('tw.volume') ? twSaved() : null;
+    if (s != null && Math.abs(v.volume - s) > 0.01) { twOwn = true; v.volume = s; store.set('volume', s); }
+  }
+  function twVolume(v) {
+    if (twOwn) { twOwn = false; return; }
+    const c = twChannel();
+    if (!has('tw.volume') || !c || c !== twChan) return;
+    const m = store.get('drift-tw-vol', {}); m[c] = Math.round(v.volume * 100) / 100;
+    const keys = Object.keys(m); if (keys.length > 300) delete m[keys[0]];
+    store.set('drift-tw-vol', m);
+  }
+
+  // --- X: start Home on Following
+  function xFollowing() {
+    if (!has('x.following') || !/^\/home\/?$/.test(location.pathname)) return;
+    let tries = 0;
+    const look = () => {
+      const tabs = document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]');
+      if (tabs.length >= 2) { if (tabs[0].getAttribute('aria-selected') === 'true') tabs[1].click(); return; }
+      if (++tries < 40) setTimeout(look, 250);
+    };
+    look();
+  }
+
+  function start() {
+    if (isYT) {
+      document.addEventListener('loadedmetadata', (e) => { if (mainVideo(e.target)) ytMeta(e.target); }, true);
+      document.addEventListener('timeupdate', (e) => { if (mainVideo(e.target)) ytTime(e.target); }, true);
+      document.addEventListener('ratechange', (e) => { if (mainVideo(e.target)) ytRate(e.target); }, true);
+      const v = document.querySelector('video.html5-main-video'); if (v && v.readyState >= 1) ytMeta(v);
+    }
+    if (isTW) {
+      document.addEventListener('loadedmetadata', (e) => { if (e.target.tagName === 'VIDEO') twMeta(e.target); }, true);
+      document.addEventListener('volumechange', (e) => { if (e.target.tagName === 'VIDEO') twVolume(e.target); }, true);
+    }
+    if (isX) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', xFollowing, { once: true }); else xFollowing(); }
+  }
+}

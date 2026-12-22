@@ -144,9 +144,10 @@ body.tab-dragging #essentials .ess-add { display: none; }
 #essentials.none.drop-target .ess-drop { grid-column: 1 / -1; }
 .ess {
   height: 44px; border-radius: 10px; display: grid; place-items: center; background: var(--hover);
-  position: relative; transition: background .12s, box-shadow .12s;
+  position: relative; transition: background .14s, box-shadow .14s, transform .14s;
 }
-.ess:hover { background: var(--press); }
+.ess:hover { background: var(--press); transform: translateY(-1px); }
+.ess:active { transform: scale(.96); }
 .ess.active { background: var(--card); box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent); }
 .ess.asleep img, .ess.asleep .letter { opacity: .55; }
 .ess .audio { position: absolute; top: 3px; right: 3px; color: var(--accent); }
@@ -159,17 +160,20 @@ body.tab-dragging #essentials .ess-add { display: none; }
 }
 #btn-newtab:hover { background: var(--hover); color: var(--fg); }
 
-#tablist { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 8px; margin-right: -4px; padding-right: 4px; }
+#tablist { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 8px; margin-right: -4px; padding-right: 4px;  position: relative; }
+#essentials { position: relative; }
+.leaving { z-index: 0; }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: var(--press); border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
 .tab {
   display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 4px 0 10px; margin-bottom: 2px;
-  border-radius: 9px; position: relative; transition: background .1s;
+  border-radius: 9px; position: relative; transition: background .14s, box-shadow .14s, transform .1s;
 }
+.tab:active:not(.dragging) { transform: scale(.985); }
 .tab:hover { background: var(--hover); }
 .tab.active { background: var(--card); box-shadow: var(--shadow); }
-.tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
 .tab.asleep .title, .tab.asleep .fav { opacity: .5; }
 .tab .close, .tab .audio { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
 /* Small close button tucked into the tab's top-right corner, so most of the tab is a click target */
@@ -823,6 +827,18 @@ body.file-over #sidebar { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--a
 .a-zoom span { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .a-btn.a-zoom.on { width: auto; padding: 0 7px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #zoompop-wrap { position: fixed; inset: 0; z-index: 30; }
+#tweakpop-wrap { position: fixed; inset: 0; z-index: 30; }
+#tweakpop { position: absolute; width: 320px; padding: 8px; border-radius: 14px; outline: none; background: var(--bg); color: var(--fg);
+  box-shadow: 0 0 0 1px var(--border), 0 12px 32px rgba(0,0,0,.35); animation: pop .14s ease-out; }
+.twp-head { font-weight: 600; font-size: 13px; padding: 6px 8px 8px; }
+.twp-row { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 10px; cursor: pointer; }
+.twp-row:hover { background: var(--hover); }
+.twp-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.twp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.twp-t b { font-weight: 500; font-size: 13px; }
+.twp-t small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.twp-foot { color: var(--muted); font-size: 11.5px; padding: 8px 8px 4px; border-top: 1px solid var(--border); margin-top: 6px; }
+#tb-tweaks.on { color: var(--accent); }
 #zoompop { position: absolute; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 12px; outline: none;
   background: var(--bg); color: var(--fg); box-shadow: 0 0 0 1px var(--border), 0 12px 32px rgba(0,0,0,.35); animation: pop .14s ease-out; }
 #zoompop .zp-b { all: unset; width: 32px; height: 30px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; color: var(--fg); }
