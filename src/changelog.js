@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.34.1', date: '2026-12-22', items: [
+    ['changed', 'The new tab page is centred: clock, tide line, search box and your sites sit in the middle of the page.'],
+  ] },
   { version: '1.34.0', date: '2026-12-22', items: [
     ['new', 'Site tweaks. On YouTube, Twitch and X a tweaks button appears in the toolbar, next to the AI button, with a few switches for that site: skip sponsor segments, hide Shorts and remember playback speed on YouTube; always best quality and each channel\'s own volume on Twitch; open on Following, hide Premium and Grok upsells, and hide the side column on X. Hide Shorts and hide upsells start on, the rest off. The button isn\'t there on any other site.'],
     ['changed', 'A new look for the new tab page: a big clock, and under it a thin wave in your theme colour with a dot that moves along it through the day. Your sites sit under the search box as plain icons, and the page leaves room for your wallpaper.'],
