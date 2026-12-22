@@ -1181,7 +1181,25 @@ function wireTab(tab, wc) {
   wc.on('did-frame-finish-load', () => { if (tab.volume !== 1) applyVolume(tab); });
   wc.on('media-started-playing', () => { if (tab.volume !== 1) { applyVolume(tab); recheckVolume(tab); } checkVideo(tab); setTimeout(() => checkVideo(tab), 1500); });
   wc.on('media-paused', () => checkVideo(tab));
-  wc.on('render-process-gone', () => { tab.crashed = true; push(ctxOfTab(tab)); });
+  // A page that crashed: the one on screen reloads straight away (once; if it crashes again
+  // within half a minute you're asked instead, so it can't loop). One in the background
+  // reloads when you go back to it. A page that stops responding gets a way out.
+  wc.on('render-process-gone', (_e, d) => {
+    if (d && d.reason === 'clean-exit') return;
+    tab.crashed = true;
+    if (tab.__hangReload) { tab.__hangReload = false; tab.crashed = false; setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 200); push(ctxOfTab(tab)); return; }
+    if (tabOnScreen(tab)) {
+      const again = tab.lastCrash && Date.now() - tab.lastCrash < 30000;
+      tab.lastCrash = Date.now();
+      if (!again) { tab.crashed = false; setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 300); tabToast(tab, { text: `${hostOf(tab.url) || 'This page'} crashed and was reloaded`, icon: 'reload', ms: 4500 }); }
+      else tabToast(tab, { text: `${hostOf(tab.url) || 'This page'} keeps crashing`, icon: 'info', ms: 12000, action: { reloadTab: tab.id } });
+    }
+    push(ctxOfTab(tab));
+  });
+  wc.on('unresponsive', () => {
+    if (!tabOnScreen(tab)) return;
+    tabToast(tab, { text: `${hostOf(tab.url) || 'This page'} isn't responding`, icon: 'info', ms: 15000, action: { hangTab: tab.id } });
+  });
   wc.on('found-in-page', (_e, r) => {
     ui.webContents.send('find-result', { active: r.activeMatchOrdinal, matches: r.matches });
   });
@@ -1506,6 +1524,14 @@ function expandGlance() {
   activate(tab.id);
 }
 
+// Is this tab on screen in its window (the active one, or shown with it in split view or the multiviewer)?
+function tabOnScreen(tab) {
+  const c = ctxOfTab(tab); if (!c) return false;
+  const prev = cur; if (c !== cur) useWin(c);
+  try { const sp = splitOf(tab.id), g = gridOf(tab.id); return tab.id === activeId || !!(sp && sp === splitOf(activeId)) || !!(g && g === gridOf(activeId)); }
+  finally { if (prev && prev !== cur && windows.includes(prev)) useWin(prev); }
+}
+function tabToast(tab, o) { const c = ctxOfTab(tab), u = c && c.ui; if (u && !u.webContents.isDestroyed()) u.webContents.send('toast', o); }
 function showErrorPage(wc, url, code, desc) {
   const msg = {
     '-105': "This site can't be found", '-106': "You're offline",
@@ -2967,6 +2993,20 @@ function addHistory(url, title) {
   saveHistory();
 }
 
+// What suggestions compare, worked out once per history entry (again only if its title changes)
+// instead of on every keystroke.
+const hCache = new WeakMap();
+function hInfo(h) {
+  let c = hCache.get(h);
+  if (!c || c.t !== h.title) {
+    const http = /^https?:/i.test(h.url);
+    c = { t: h.title, u: h.url.toLowerCase(), ti: (h.title || '').toLowerCase(), host: hostOf(h.url), http,
+      bare: h.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') };
+    c.bareL = c.bare.toLowerCase();
+    hCache.set(h, c);
+  }
+  return c;
+}
 function frecency(h) {
   const ageDays = (Date.now() - h.last) / 864e5;
   return h.visits * (ageDays < 1 ? 100 : ageDays < 7 ? 70 : ageDays < 30 ? 50 : 30);
@@ -2994,9 +3034,9 @@ async function suggest(q) {
   }
   const hits = [];
   for (const h of history.values()) {
-    const u = h.url.toLowerCase(), ti = (h.title || '').toLowerCase();
-    if (u.includes(q) || ti.includes(q)) {
-      const bonus = hostOf(h.url).startsWith(q) ? 1000 : 0;
+    const c = hInfo(h);
+    if (c.u.includes(q) || c.ti.includes(q)) {
+      const bonus = c.host.startsWith(q) ? 1000 : 0;
       hits.push([frecency(h) + bonus, h]);
     }
   }
@@ -3029,9 +3069,10 @@ function inlineCompletion(q) {
   const pathMode = q.includes('/');
   const scores = new Map();
   for (const h of history.values()) {
-    if (!/^https?:/i.test(h.url)) continue;
-    const cand = pathMode ? bare(h.url) : hostOf(h.url);
-    if (!cand || !cand.toLowerCase().startsWith(q) || cand.length <= q.length) continue;
+    const c = hInfo(h);
+    if (!c.http) continue;
+    const cand = pathMode ? c.bare : c.host;
+    if (!cand || !(pathMode ? c.bareL : cand).startsWith(q) || cand.length <= q.length) continue;
     scores.set(cand, (scores.get(cand) || 0) + frecency(h));
   }
   if (bookmarks) for (const b of bookmarks.all()) {
@@ -5711,7 +5752,9 @@ function setupIPC() {
     if (store === settings.permissions) saveSettings();
   });
   on('ask-reply', (id, response, checked) => answerAsk(Number(id), Number(response), checked));
-  on('reload-tab', (id) => { const t = findTab(Number(id)); if (t && t.view && !t.view.webContents.isDestroyed()) t.view.webContents.reload(); });
+  on('reload-tab', (id) => { const t = findTab(Number(id)); if (t && t.view && !t.view.webContents.isDestroyed()) { t.crashed = false; t.view.webContents.reload(); } });
+  // A frozen page can't answer a normal reload: end its process, then it loads again.
+  on('hang-reload', (id) => { const t = findTab(Number(id)); if (!t || !t.view || t.view.webContents.isDestroyed()) return; t.__hangReload = true; try { t.view.webContents.forcefullyCrashRenderer(); } catch { t.__hangReload = false; t.view.webContents.reload(); } });
   on('shot-show', (key) => { const f = shots.get(key); if (f) shell.showItemInFolder(f); });
   on('reader', () => openReader(activeTab()));
   on('qr-page', () => showQr(activeTab()));
@@ -6281,6 +6324,7 @@ if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
     // date by it. Ready almost at once after that; the first page waits for it like for shields.
     const drmReady = setupWidevine();
     setTimeout(applyStartupBoost, 3000);   // keeps Windows' sign-in entry in step with the setting
+    setTimeout(() => { for (const h of history.values()) hInfo(h); }, 8000);   // address bar suggestions ready before you type
     // Startup boost: started hidden by Windows at sign-in. Everything above is loading or loaded;
     // the window waits here until you open Drift (that launch is handed to this copy).
     let req = launchRequest;

@@ -1,6 +1,13 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.35.0', date: '2026-12-22', items: [
+    ['new', 'Strong passwords: when you sign up somewhere or change a password, the password box offers "Use a strong password" (20 random letters, digits and symbols). One click fills it into the password and confirm boxes, and Drift offers to save it when you send the form.'],
+    ['new', 'A page that crashes while you\'re looking at it reloads by itself and tells you. If it crashes again within half a minute you get a Reload button instead of a loop. A crashed tab in the background reloads when you go back to it.'],
+    ['new', 'A page that freezes (stops responding to clicks and scrolling) shows a message with Reload page, which gets it working again even when a normal reload can\'t.'],
+    ['faster', 'Address bar suggestions are worked out about 4 times faster as you type, even with a long history.'],
+    ['fixed', 'Moving from one password box to the next (password, then confirm) closed the suggestions that had just opened for the second box.'],
+  ] },
   { version: '1.34.1', date: '2026-12-22', items: [
     ['changed', 'The new tab page is centred: clock, tide line, search box and your sites sit in the middle of the page.'],
   ] },

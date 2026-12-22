@@ -50,9 +50,33 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
 
   function closePicker() { if (picker) { picker.remove(); picker = null; } }
 
+  // A field for a new password (signing up, or the new one when changing it).
+  function isNewPassword(el) {
+    if (!el || el.type !== 'password') return false;
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac.includes('current-password')) return false;
+    if (ac.includes('new-password')) return true;
+    const pws = [...(el.form || document).querySelectorAll('input[type=password]')].filter(visible);
+    if (pws.length === 2) return true;                       // password + confirm
+    if (pws.length === 3) return pws.indexOf(el) > 0;        // current, new, confirm
+    return /new|confirm|signup|sign-up|register|create/i.test(`${el.name} ${el.id}`) || /sign.?up|register|join|create.?account/i.test(location.pathname);
+  }
+  // 20 characters of letters, digits and a few symbols most sites accept, with at least one of each.
+  function strongPassword() {
+    const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '-_!@#$%*'];
+    const all = sets.join(''), n = 20, rnd = new Uint32Array(n + 8);
+    for (;;) {
+      crypto.getRandomValues(rnd);
+      const pw = [...rnd.slice(0, n)].map(x => all[x % all.length]).join('');
+      if (sets.every(set => [...pw].some(c => set.includes(c)))) return pw;
+    }
+  }
+  let suggested = '';
+
   function showPicker(anchor) {
     closePicker();
-    if (!accounts || !accounts.length) return;
+    const offerNew = isNewPassword(anchor) && !anchor.value;
+    if ((!accounts || !accounts.length) && !offerNew) return;
     const r = anchor.getBoundingClientRect();
     const host = document.createElement('div');
     host.style.cssText = `position:fixed;z-index:2147483647;left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px;`;
@@ -64,10 +88,26 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
       button{all:unset;display:flex;align-items:center;gap:9px;box-sizing:border-box;width:100%;padding:8px 9px;border-radius:7px;cursor:default}
       button:hover,button:focus{background:rgba(255,255,255,.08)}
       .k{width:22px;height:22px;border-radius:6px;background:#ff6a3d;display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff;flex:none;text-transform:uppercase}
-      .u{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.m{color:#8d8d99;font-size:11.5px}</style>
-      <div class="box"><div class="hd">Saved in Drift</div></div>`;
+      .u{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.m{color:#8d8d99;font-size:11.5px}
+      .g{background:#30a46c}.pw{font-family:Consolas,"Cascadia Mono",monospace;color:#c9c9d3;font-size:12px;letter-spacing:.02em}</style>
+      <div class="box"><div class="hd">${offerNew ? 'Drift' : 'Saved in Drift'}</div></div>`;
     const box = root.querySelector('.box');
-    for (const a of accounts) {
+    if (offerNew) {
+      if (!suggested) suggested = strongPassword();
+      const b = document.createElement('button');
+      b.innerHTML = `<span class="k g">✓</span><span><div class="u">Use a strong password</div><div class="pw"></div></span>`;
+      b.querySelector('.pw').textContent = suggested;
+      b.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const pw = suggested; closePicker();
+        // This field, and the confirm box next to it if it's empty.
+        const fields = [...(anchor.form || document).querySelectorAll('input[type=password]')].filter(el => visible(el) && isNewPassword(el));
+        for (const el of fields) if (el === anchor || !el.value) setValue(el, pw);
+        anchor.focus();
+      });
+      box.append(b);
+    }
+    for (const a of (offerNew ? [] : accounts || [])) {
       const b = document.createElement('button');
       b.innerHTML = `<span class="k"></span><span><div class="u"></div><div class="m">••••••••</div></span>`;
       b.querySelector('.k').textContent = (a.username || '?')[0];
@@ -85,7 +125,7 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
       box.append(b);
     }
     document.documentElement.append(host);
-    picker = host;
+    picker = host; picker.__for = anchor;
   }
 
   async function attach(pw) {
@@ -98,7 +138,7 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
       seen.add(el);
       el.addEventListener('focus', () => showPicker(el));
       el.addEventListener('click', () => { if (!picker) showPicker(el); });
-      el.addEventListener('blur', () => setTimeout(closePicker, 150));
+      el.addEventListener('blur', () => setTimeout(() => { if (picker && picker.__for === el) closePicker(); }, 150));   // not one another box just opened
       el.addEventListener('input', closePicker);
     }
     if (document.activeElement === pw || document.activeElement === user) showPicker(document.activeElement);
