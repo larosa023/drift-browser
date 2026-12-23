@@ -1050,6 +1050,7 @@ function ensureView(tab, restore) {
       ...(isPrivateTab(tab) ? { session: getPrivateSession() } : {}),
       sandbox: true, contextIsolation: true, nodeIntegration: false,
       spellcheck: true, scrollBounce: true,
+      navigateOnDragDrop: true,   // a file (or link) dropped on the page opens, as in Chrome
       // Preload scripts in iframes (not Node) only for extension pages, whose panes (like
       // uBlock Origin's dashboard) need the extension APIs there. On web pages it would set up
       // a script context in every ad and embed frame: memory and time for nothing.
@@ -1225,7 +1226,13 @@ function wireTab(tab, wc) {
     // Alt pressed: a Glance may follow, have its backdrop ready.
     if (ie.key === 'Alt' && !ie.isAutoRepeat && !tab.glance) { const c = ctxOfTab(tab); if (c && !c.glance && !(c.glanceFrame && !c.glanceFrame.webContents.isDestroyed())) { useWin(c); glanceFrame(); releaseGlanceFrame(c.glanceFrame); } }
   });
-  wc.setWindowOpenHandler(({ url, disposition }) => {
+  wc.setWindowOpenHandler(({ url, disposition, referrer }) => {
+    // A file from your computer dropped on the page opens in a new tab. (A web page can't open
+    // local files itself; these come from the drop, with no page as the referrer.)
+    if (/^file:/i.test(url) && (!referrer || !referrer.url || referrer.url === 'about:client')) {
+      createTab(url, { activate: true, openerId: tab.id });
+      return { action: 'deny' };
+    }
     const why = popupVerdict(tab, wc, url);
     if (why) { popupBlocked(tab, url, why); return { action: 'deny' }; }
     // Real popups (sign-in windows etc.) stay popups so window.opener keeps working. So do blank

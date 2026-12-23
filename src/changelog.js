@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.35.1', date: '2026-12-23', items: [
+    ['fixed', 'Dragging an HTML file (or any file Drift can show, like a picture or PDF) from your computer onto a page did nothing. It now opens in a new tab, as in Chrome. Sites with their own drop area, like uploading to Gmail or Discord, still get the file.'],
+  ] },
   { version: '1.35.0', date: '2026-12-22', items: [
     ['new', 'Strong passwords: when you sign up somewhere or change a password, the password box offers "Use a strong password" (20 random letters, digits and symbols). One click fills it into the password and confirm boxes, and Drift offers to save it when you send the form.'],
     ['new', 'A page that crashes while you\'re looking at it reloads by itself and tells you. If it crashes again within half a minute you get a Reload button instead of a loop. A crashed tab in the background reloads when you go back to it.'],
