@@ -420,6 +420,9 @@ if (IS_WEB_PAGE && location.protocol === 'https:' && window === window.top && /(
     if (!has('x.following') || !/^\/home\/?$/.test(location.pathname)) return;
     let tries = 0;
     const look = () => {
+      // X's current layout marks its Home tabs with data-pinned-timeline; the older one is primaryColumn.
+      const fol = document.querySelector('main [role="tab"][data-pinned-timeline="following"]');
+      if (fol) { if (!fol.hasAttribute('data-active') && fol.getAttribute('aria-selected') !== 'true') fol.click(); return; }
       const tabs = document.querySelectorAll('[data-testid="primaryColumn"] [role="tablist"] [role="tab"]');
       if (tabs.length >= 2) { if (tabs[0].getAttribute('aria-selected') === 'true') tabs[1].click(); return; }
       if (++tries < 40) setTimeout(look, 250);

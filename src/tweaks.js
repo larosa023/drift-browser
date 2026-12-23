@@ -29,12 +29,18 @@ const TWEAKS = [
     desc: 'Home starts on the Following tab instead of For you' },
   { id: 'x.upsells', site: 'x', on: true, name: 'Hide Premium and Grok upsells',
     desc: '"Subscribe to Premium", "Get verified" and the floating Grok button',
-    css: `[data-testid="sidebarColumn"] div:has(> aside[aria-label*="Premium"]), [data-testid="sidebarColumn"] div:has(> div > aside[aria-label*="Premium"]),
+    // X's current layout first (main + aside, xds-* parts), then the older data-testid layout.
+    css: `main + aside > div > div > :is(section, [role="complementary"]):has(a[href^="/i/premium_sign_up"]),
+      [data-slot="xds-callout"]:has(a[href^="/i/premium_sign_up"]), .mx-4.my-3:has([data-slot="xds-callout"] a[href^="/i/premium_sign_up"]),
+      header[data-page-header] a[data-slot="xds-button"][href^="/i/premium_sign_up"], main a[data-slot="xds-button"][href^="/i/premium_sign_up"],
+      [data-slot="xds-dock"] > [data-slot="xds-dock-window"]:has(> [data-slot="xds-dock-launcher"] [data-icon="icon-logo-grok"]),
+      [data-testid="sidebarColumn"] div:has(> aside[aria-label*="Premium"]), [data-testid="sidebarColumn"] div:has(> div > aside[aria-label*="Premium"]),
       [data-testid="super-upsell-UpsellCardRenderer"], [data-testid="verified_profile_upsell"], [data-testid="GrokDrawer"],
       a[href="/i/premium_sign_up"], a[href="/i/verified-choose"], a[href^="/i/premium"] { display: none !important; }` },
   { id: 'x.sidebar', site: 'x', on: false, name: 'Hide the side column',
     desc: "What's happening, Who to follow and the rest, so only search stays",
-    css: `[data-testid="sidebarColumn"] section, [data-testid="sidebarColumn"] aside, [data-testid="sidebarColumn"] nav,
+    css: `main + aside > div > div > :not(:has(form[role="search"])):not(section:has(a[href^="/search-advanced"])),
+      [data-testid="sidebarColumn"] section, [data-testid="sidebarColumn"] aside, [data-testid="sidebarColumn"] nav,
       [data-testid="sidebarColumn"] div:has(> section), [data-testid="sidebarColumn"] div:has(> aside) { display: none !important; }` },
 ];
 

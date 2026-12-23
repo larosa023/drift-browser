@@ -1,6 +1,9 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.37.1', date: '2026-12-23', items: [
+    ['fixed', 'Tweaks for X did nothing on X\'s new design: Hide the side column, Hide Premium and Grok upsells (including the floating Grok button) and Open on Following work again, on both the new and old layouts.'],
+  ] },
   { version: '1.37.0', date: '2026-12-23', items: [
     ['new', 'Changing your theme or accent colour now spreads the new colours out in a circle from where you clicked.'],
     ['new', 'Switching tabs slides the highlight from the old tab to the new one.'],
