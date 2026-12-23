@@ -259,7 +259,9 @@ function applyHole() {
 let tabsPending = false;
 // When tabs are added, closed or moved (not on every title or icon change), they animate: new
 // ones ease in, closed ones fade where they were while the rest slide into place.
-const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible' && !(S && S.settings && S.settings.motion === false);
+// Drift's own Animations switch (Settings → Look) decides, not Windows' "Animation effects",
+// which many people turn off to speed Windows up rather than to avoid motion.
+const motionOK = () => document.visibilityState === 'visible' && !(S && S.settings && S.settings.motion === false);
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function syncKeyed(container, items) {
   const have = new Map([...container.children].filter(el => el.dataset.id).map(el => [el.dataset.id, el]));
@@ -2534,7 +2536,7 @@ window.drift.on('layout', () => { if (askCur) placeAsk(); });
 
 // ---------------------------------------------------------------------------
 // Small one-off animations (each plays once, when you do something; none run otherwise).
-// Settings → Animations turns them off, and so does Windows' "reduce motion".
+// Settings → Look → Animations turns them off.
 // ---------------------------------------------------------------------------
 let starTab = null, bumpAt = 0;
 // The blocked counter: a little bounce when it goes up (at most every 0.7 s, pages block in bursts).

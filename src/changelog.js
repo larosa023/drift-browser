@@ -1,6 +1,10 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.36.1', date: '2026-12-23', items: [
+    ['fixed', 'Hide distracting items: clicking Undo or Done on the bar at the bottom hid whatever was underneath instead of pressing the button.'],
+    ['fixed', 'Drift\'s animations didn\'t play when Windows\' "Animation effects" was off (a common speed tweak). Settings → Look → Animations now decides on its own.'],
+  ] },
   { version: '1.36.0', date: '2026-12-23', items: [
     ['new', 'Hide this item turns the item to dust: it crumbles away left to right, like Safari.'],
     ['new', 'Small animations for everyday moments: the bookmark star pops with sparks when you bookmark a page; a download flies from the address bar into the downloads button, which fills as it goes; a tab you pin flies up into Essentials (and back down when you unpin it); the blocked-ads counter bounces when it blocks something; the reload arrow spins; tabs fade gently as they go to sleep.'],

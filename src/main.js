@@ -89,7 +89,7 @@ const DEFAULT_SETTINGS = {
   removedExtensions: [],     // removed extensions whose folder couldn't be deleted yet
   blockSites: [],            // blocked sites: nothing from them loads at all, not even inside other pages
   blockedSites: [],          // no-download sites: nothing downloads while you're on them (or from them), subdomains included
-  motion: true,              // Drift's small animations (tabs moving, the star popping, …); off also when Windows reduces motion
+  motion: true,              // Drift's small animations (tabs moving, the star popping, …)
   webgpu: false,             // offer WebGPU to sites (off: requesting it froze the window for seconds on some PCs)
   shareProcesses: false,     // tabs of the same site share one process (much less memory with many tabs; set at startup)
   blockPopups: true,         // pop-up blocker (see popupVerdict)

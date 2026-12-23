@@ -80,13 +80,16 @@ function zapper(start) {
       if (h.prev) h.el.style.setProperty('display', h.prev, h.prio); else h.el.style.removeProperty('display');
       undoBtn.disabled = !hidden.length; count.textContent = hidden.length ? hidden.length + ' hidden' : '';
     }
-    const inBar = (e) => e.composedPath().includes(bar);
+    // The bar lives in a closed shadow root, which the page's events can't see into, so whether
+    // the pointer is on the bar (or one of its buttons) goes by position.
+    const over = (el, e) => { if (typeof e.clientX !== 'number') return false; const r = el.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+    const inBar = (e) => over(bar, e);
     const stop = (e) => { if (inBar(e)) return; e.preventDefault(); e.stopImmediatePropagation(); };
     const onMove = (e) => { if (inBar(e)) { show(null); return; } pickAt(e.clientX, e.clientY); };
     const onClick = (e) => {
       if (inBar(e)) {
-        const b = e.composedPath().find(n => n.tagName === 'BUTTON');
-        if (b === undoBtn) undo(); else if (b && b.classList.contains('done')) finish();
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (over(undoBtn, e) && !undoBtn.disabled) undo(); else if (over(root.querySelector('.done'), e)) finish();
         return;
       }
       stop(e); zap();
@@ -146,7 +149,7 @@ function hideNow(at, measure, still) {
     return Promise.resolve({ sel, rect: x1 - x0 >= 4 && y1 - y0 >= 4 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null });
   }
   const done = () => { el.style.setProperty('display', 'none', 'important'); return { sel }; };
-  if (still || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(done());
+  if (still || !el.animate) return Promise.resolve(done());
   el.style.setProperty('transform-origin', 'center');
   const a = el.animate([{ opacity: 1, transform: 'scale(1)', filter: 'blur(0)' }, { opacity: 0, transform: 'scale(.86)', filter: 'blur(6px)' }],
     { duration: 260, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
