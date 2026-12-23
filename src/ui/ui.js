@@ -76,6 +76,7 @@ function render() {
   b.classList.toggle('bm-on', !!S.settings.titleBar && !!S.settings.bookmarksBar);
   b.classList.toggle('over-peek', S.overlay === 'peek');
   b.classList.toggle('compact', !!S.settings.compact);
+  b.classList.toggle('no-motion', S.settings.motion === false);
   // Compact mode: the toolbar shows while the mouse is at the top edge, and stays while one of
   // its menus is open.
   const wasTop = b.classList.contains('over-top');
@@ -332,6 +333,11 @@ const movedFrom = new Map();   // tab id → where it just was, for a tab moving
 function renderTabs() {
   if (dragId != null) { tabsPending = true; return; }
   tabsPending = false;
+  // Switching tabs: the highlight slides from the old tab to the new one.
+  const slideFrom = S.activeId !== lastActiveId && lastActiveId != null && motionOK() ? document.querySelector(`#tablist [data-id="${lastActiveId}"]`) : null;
+  const slideRect = slideFrom && slideFrom.getBoundingClientRect();
+  queueMicrotask(() => slideSelection(slideRect));
+  lastActiveId = S.activeId;
   const ess = $('#essentials'), list = $('#tablist');
   const pinned = S.tabs.filter(t => t.pinned);
   // With workspaces on, the list shows the current workspace's tabs (Essentials are shared).
@@ -1990,7 +1996,8 @@ window.drift.on('state', (s) => {
     if (s.overlay === pendingOverlay.mode || Date.now() - pendingOverlay.at > 1000) pendingOverlay = null;
     else s.overlay = pendingOverlay.mode;
   }
-  S = s; render(); checkStaleOverlay();
+  if (themeChanging(s)) withThemeWipe(() => { S = s; render(); }); else { S = s; render(); }
+  checkStaleOverlay();
   if (S.overlay === 'railpeek' && railWant && document.body.classList.contains('rail-open') && !document.body.classList.contains('rail-in')) startRailSweep();
 });
 window.drift.on('extensions', (list) => { EXT = list; render(); });
@@ -2586,3 +2593,33 @@ document.addEventListener('click', (e) => {
   const ic = b && b.querySelector('svg');
   if (ic && motionOK()) ic.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 480, easing: 'cubic-bezier(.4,0,.2,1)' });
 }, true);
+
+let lastActiveId = null;
+function slideSelection(from) {
+  if (!from || !from.height) return;
+  const list = $('#tablist'), to = list.querySelector(`[data-id="${S.activeId}"]`);
+  if (!to) return;
+  const r = to.getBoundingClientRect(), lr = list.getBoundingClientRect();
+  if (!r.height || Math.abs(r.top - from.top) < 2 || r.bottom < lr.top || r.top > lr.bottom) return;
+  const pill = document.createElement('div'); pill.className = 'sel-pill keep';
+  Object.assign(pill.style, { left: (r.left - lr.left + list.scrollLeft) + 'px', top: (r.top - lr.top + list.scrollTop) + 'px', width: r.width + 'px', height: r.height + 'px' });
+  list.appendChild(pill);
+  to.classList.add('sel-arriving');
+  pill.animate([{ transform: `translateY(${from.top - r.top}px)` }, { transform: 'none' }], { duration: 230, easing: 'cubic-bezier(.3,1.15,.4,1)' })
+    .finished.then(() => { pill.remove(); to.classList.remove('sel-arriving'); }, () => { pill.remove(); to.classList.remove('sel-arriving'); });
+}
+// Changing theme or accent colour: the new colours spread out in a circle from where you clicked.
+let themeKey = null, lastClick = null;
+document.addEventListener('pointerdown', (e) => { lastClick = { x: e.clientX, y: e.clientY, at: Date.now() }; }, true);
+function themeChanging(s) {
+  const k = JSON.stringify([s.themeInfo && s.themeInfo.accent, s.themeInfo && s.themeInfo.tint, s.themeInfo && s.themeInfo.palette, s.dark, s.settings && s.settings.accent]);
+  const was = themeKey; themeKey = k;
+  return was !== null && was !== k;
+}
+function withThemeWipe(fn) {
+  if (!document.startViewTransition || !motionOK()) return fn();
+  const c = lastClick && Date.now() - lastClick.at < 3000 ? lastClick : { x: innerWidth - 40, y: 20 };
+  document.documentElement.style.setProperty('--wx', c.x + 'px'); document.documentElement.style.setProperty('--wy', c.y + 'px');
+  document.documentElement.style.setProperty('--wr', Math.hypot(Math.max(c.x, innerWidth - c.x), Math.max(c.y, innerHeight - c.y)) + 'px');
+  document.startViewTransition(fn);
+}

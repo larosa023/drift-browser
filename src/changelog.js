@@ -1,6 +1,13 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.37.0', date: '2026-12-23', items: [
+    ['new', 'Changing your theme or accent colour now spreads the new colours out in a circle from where you clicked.'],
+    ['new', 'Switching tabs slides the highlight from the old tab to the new one.'],
+    ['improved', 'The search box, Settings, Downloads, Extensions and toolbar pop-ups now spring open instead of just appearing.'],
+    ['new', 'Boxes Drift fills in for you (saved logins, strong passwords) glow green for a moment so you can see what changed.'],
+    ['changed', 'Settings → Look → Animations off now also stops the pop-up animations.'],
+  ] },
   { version: '1.36.1', date: '2026-12-23', items: [
     ['fixed', 'Hide distracting items: clicking Undo or Done on the bar at the bottom hid whatever was underneath instead of pressing the button.'],
     ['fixed', 'Drift\'s animations didn\'t play when Windows\' "Animation effects" was off (a common speed tweak). Settings → Look → Animations now decides on its own.'],

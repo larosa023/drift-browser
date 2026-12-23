@@ -46,6 +46,8 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
     el.value = v;  // isolated world → native setter, so framework value trackers see the change
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    // A short green glow shows what Drift filled in.
+    try { if (el.animate) el.animate([{ boxShadow: '0 0 0 3px rgba(48,164,108,.6)', backgroundColor: 'rgba(48,164,108,.12)' }, { boxShadow: '0 0 0 3px rgba(48,164,108,0)', backgroundColor: 'rgba(48,164,108,0)' }], { duration: 900, easing: 'ease-out' }); } catch {}
   }
 
   function closePicker() { if (picker) { picker.remove(); picker = null; } }
