@@ -89,6 +89,7 @@ const DEFAULT_SETTINGS = {
   removedExtensions: [],     // removed extensions whose folder couldn't be deleted yet
   blockSites: [],            // blocked sites: nothing from them loads at all, not even inside other pages
   blockedSites: [],          // no-download sites: nothing downloads while you're on them (or from them), subdomains included
+  motion: true,              // Drift's small animations (tabs moving, the star popping, …); off also when Windows reduces motion
   webgpu: false,             // offer WebGPU to sites (off: requesting it froze the window for seconds on some PCs)
   shareProcesses: false,     // tabs of the same site share one process (much less memory with many tabs; set at startup)
   blockPopups: true,         // pop-up blocker (see popupVerdict)
@@ -2362,6 +2363,8 @@ function navigate(text, inNewTab) {
   if (inNewTab || !t) { createTab(url); return; }
   if (!t.view) ensureView(t);
   t.url = url;
+  // You typed it: a file it leads to downloads, rather than being held as one the page started on its own.
+  t.view.webContents.__driftDl = Date.now();
   loadIn(t.view.webContents, url);
   focusPage(); push();
 }
@@ -4249,8 +4252,22 @@ async function hideAt(tab, at) {
   if (!tab || !tab.view || !/^https?:/i.test(tab.url)) return;
   const wc = tab.view.webContents, host = zapHost(tab.url);
   const say = (o) => { const c = ctxOfTab(tab); const u = c && c.ui; if (u && !u.webContents.isDestroyed()) u.webContents.send('toast', o); };
+  const run = (code) => wc.executeJavaScriptInIsolatedWorld(1999, [{ code }], true);
   let r = null;
-  try { r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: zapperCode.hideNow(at) }], true); } catch {}
+  try {
+    if (settings.motion === false) r = await run(zapperCode.hideStill(at));
+    else {
+      // Turns to dust (Safari style): find it, take a picture of that spot, then hide it and
+      // play the picture as drifting dust. Falls back to hiding it plainly.
+      r = await run(zapperCode.hideMeasure(at));
+      if (r && r.sel) {
+        let img = null;
+        if (r.rect) { const z = wc.getZoomFactor(), R = r.rect; try { img = await wc.capturePage({ x: Math.floor(R.x * z), y: Math.floor(R.y * z), width: Math.max(1, Math.ceil(R.w * z)), height: Math.max(1, Math.ceil(R.h * z)) }); } catch {} }
+        if (img && !img.isEmpty() && !wc.isDestroyed()) run(zapperCode.dust(img.toDataURL(), r.rect)).catch(() => {});
+        else await run(zapperCode.hideStill(at)).catch(() => {});
+      }
+    }
+  } catch {}
   if (r && r.big) return say({ text: 'That would hide most of the page. Try Hide distracting items… to pick a smaller part.', icon: 'eyeoff', ms: 6000 });
   const sel = r && typeof r.sel === 'string' && r.sel.length < 600 ? r.sel : null;
   if (!sel || !host || wc.isDestroyed()) return;

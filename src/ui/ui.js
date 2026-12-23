@@ -125,7 +125,7 @@ function render() {
   const sh = $('#btn-shield');
   sh.classList.toggle('off', !S.nav.shieldsOn);
   setHTML(sh.querySelector('span'), icon(S.nav.shieldsOn ? 'shield' : 'shieldoff'));
-  $('#shield-count').textContent = S.nav.shieldsOn && S.nav.blocked ? S.nav.blocked : '';
+  bumpCount($('#shield-count'), S.nav.shieldsOn && S.nav.blocked ? S.nav.blocked : '');
   sh.title = isInternal(url) ? 'Shields' : S.nav.shieldsOn
     ? `Shields are up on ${hostOf(url)} — ${S.nav.blocked} blocked. Click to turn off for this site.`
     : `Shields are down on ${hostOf(url)}. Click to turn on.`;
@@ -188,6 +188,8 @@ function renderAddr() {
   const star = $('#a-star');
   star.hidden = internal;
   setHTML(star, icon(S.nav.bookmarked ? 'starfill' : 'star', 15));
+  if (S.nav.bookmarked && !star.classList.contains('on') && starTab === S.activeId) popStar(star);
+  starTab = S.activeId;
   star.classList.toggle('on', S.nav.bookmarked);
   star.title = S.nav.bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
   // Zoom: a magnifier at 100%, the zoom level (lit) otherwise; opens − / % / + / Reset.
@@ -219,7 +221,7 @@ function renderAddr() {
   sh.classList.toggle('off', !S.nav.shieldsOn);
   setHTML(sh.querySelector('span'), icon(S.nav.shieldsOn ? 'shield' : 'shieldoff', 15));
   const blockedNow = uboBlocked();
-  $('#a-shield-count').textContent = S.uboId ? blockedNow : (S.nav.shieldsOn && S.nav.blocked ? S.nav.blocked : '');
+  bumpCount($('#a-shield-count'), S.uboId ? blockedNow : (S.nav.shieldsOn && S.nav.blocked ? S.nav.blocked : ''));
   sh.title = S.uboId ? `uBlock Origin${blockedNow ? ` — ${blockedNow} blocked on this page` : ''}. Click for options, or to turn it off for this site.` : $('#btn-shield').title;
   if (S.uboId) { sh.classList.remove('off'); setHTML(sh.querySelector('span'), icon('shield', 15)); }
 }
@@ -257,7 +259,7 @@ function applyHole() {
 let tabsPending = false;
 // When tabs are added, closed or moved (not on every title or icon change), they animate: new
 // ones ease in, closed ones fade where they were while the rest slide into place.
-const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible';
+const motionOK = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && document.visibilityState === 'visible' && !(S && S.settings && S.settings.motion === false);
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 function syncKeyed(container, items) {
   const have = new Map([...container.children].filter(el => el.dataset.id).map(el => [el.dataset.id, el]));
@@ -280,11 +282,17 @@ function syncKeyed(container, items) {
   const gone = [...have.values()];
   for (const el of [...container.children]) if (!el.dataset.id && !el.classList.contains('keep')) el.remove();   // stray drop markers
   // Lots at once (switching workspace, the first draw): no animation, it would only be busy.
-  if (!changed || born.length + gone.length > 6) { for (const el of gone) el.remove(); return; }
+  if (!changed || born.length + gone.length > 6) {
+    for (const el of gone) el.remove();
+    // Still fly a tab that just came from the other list (say, the first one pinned to an empty Essentials).
+    if (born.length <= 2 && motionOK()) for (const el of born) queueMicrotask(() => flyIn(el));
+    return;
+  }
   const box = container.getBoundingClientRect();
   for (const el of gone) {
     const r = before.get(el);
     if (!r || !r.height) { el.remove(); continue; }
+    const gid = el.dataset.id; movedFrom.set(gid, { r, ghost: el }); setTimeout(() => movedFrom.delete(gid), 400);
     delete el.dataset.id; el.classList.add('keep', 'leaving');
     Object.assign(el.style, { position: 'absolute', left: (r.left - box.left + container.scrollLeft) + 'px', top: (r.top - box.top + container.scrollTop) + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none' });
     container.appendChild(el);
@@ -295,8 +303,30 @@ function syncKeyed(container, items) {
     const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
     if (Math.abs(dx) > .5 || Math.abs(dy) > .5) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 210, easing: EASE });
   }
-  for (const el of born) el.animate([{ opacity: 0, transform: 'translateX(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+  for (const el of born) {
+    const id = el.dataset.id;
+    // The same tab just left another list (pinned to Essentials, or unpinned): it flies across
+    // instead of fading in. Checked after the whole sidebar is drawn, whichever list goes first.
+    queueMicrotask(() => {
+      if (flyIn(el)) return;
+      el.animate([{ opacity: 0, transform: 'translateX(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+    });
+  }
 }
+// A tab that just left the other list flies across from where it was; false if it didn't.
+function flyIn(el) {
+  const id = el.dataset.id, from = movedFrom.get(id);
+  if (!from || !el.isConnected) return false;
+  const to = el.getBoundingClientRect();
+  if (!to.width || !to.height) return false;
+  movedFrom.delete(id);
+  if (from.ghost) from.ghost.remove();
+  const dx = from.r.left + from.r.width / 2 - (to.left + to.width / 2), dy = from.r.top + from.r.height / 2 - (to.top + to.height / 2);
+  el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${Math.min(2.5, from.r.width / to.width)}, ${Math.min(2.5, from.r.height / to.height)})`, opacity: .6 },
+    { transform: 'none', opacity: 1 }], { duration: 340, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+  return true;
+}
+const movedFrom = new Map();   // tab id → where it just was, for a tab moving between lists
 function renderTabs() {
   if (dragId != null) { tabsPending = true; return; }
   tabsPending = false;
@@ -1082,6 +1112,7 @@ function renderSettings() {
       <div class="row"><span class="lbl">Font</span><select data-sel="uiFont">${Object.entries(UI_FONTS).map(([k, [n]]) => `<option value="${k}" ${k === (s.uiFont || 'default') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl">Tab size</span><div class="seg">
         ${[['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']].map(([k, n]) => `<button class="${(s.tabSize || 'normal') === k ? 'on' : ''}" data-set="tabSize" data-val="${k}">${n}</button>`).join('')}</div></div>
+      <div class="row"><span class="lbl">Animations<small>Tabs gliding into place, the bookmark star popping, downloads flying to their button, hidden items turning to dust</small></span>${sw('motion', s.motion !== false)}</div>
       <div class="row"><span class="lbl">Page scrollbars<small>${s.scrollbars === 'hidden' ? 'Hidden; scroll with the wheel, touchpad or keys' : s.scrollbars === 'system' ? 'Windows\' own scrollbars' : 'Slim and rounded; takes your accent colour when you grab it'}</small></span><div class="seg">
         ${[['drift', 'Drift'], ['hidden', 'Hidden'], ['system', 'Windows']].map(([k, n]) => `<button class="${(s.scrollbars || 'drift') === k ? 'on' : ''}" data-set="scrollbars" data-val="${k}">${n}</button>`).join('')}</div></div>
       <div class="row"><span class="lbl">New tabs open your homepage<small>+ and Ctrl+T open the homepage instead of the command bar (Ctrl+Alt+T always does)</small></span>${sw('homeNewTab', s.homeNewTab)}</div>
@@ -1294,7 +1325,7 @@ function fmtBytes(n) {
 }
 // The toolbar button (shown while downloading, and until you've seen a finished download) and
 // the sidebar button both get a progress ring and a dot: pulsing while downloading, green when done.
-let dlLastCount = 0;
+let dlLastCount = -1; const dlSeenIds = new Set();
 function renderDownloadIndicators() {
   const ds = S.downloads || [];
   const active = ds.filter(d => d.state === 'progressing');
@@ -1316,7 +1347,12 @@ function renderDownloadIndicators() {
   }
   const title = active.length ? `Downloading ${active.length === 1 ? active[0].name : active.length + ' files'}${known.length ? ` · ${pct}%` : ''}` : unseen ? 'Download finished' : 'Downloads';
   tb.title = title; $('#btn-downloads').title = title;
-  if (ds.length !== dlLastCount) { dlLastCount = ds.length; }
+  if (ds.length !== dlLastCount) {
+    const fresh = ds.filter(d => d.state === 'progressing' && !dlSeenIds.has(d.id));
+    if (dlLastCount >= 0 && fresh.length && ds.length > dlLastCount) flyDownload();
+    dlLastCount = ds.length;
+  }
+  for (const d of ds) dlSeenIds.add(d.id);
   // Live progress notice over the page while anything downloads (in the window it started in).
   const mine = active.filter(d => !d.wid || d.wid === S.windowId);
   if (mine.length) {
@@ -2494,3 +2530,57 @@ $('#ask').addEventListener('keydown', (e) => {
 // Clicking outside: the card counts that as "not now"; a dialog stays until answered.
 $('#ask-wrap').addEventListener('mousedown', (e) => { if (e.target.id === 'ask-wrap' && askCur && askCur.kind === 'card') answerAsk(askCur.cancelId); });
 window.drift.on('layout', () => { if (askCur) placeAsk(); });
+
+
+// ---------------------------------------------------------------------------
+// Small one-off animations (each plays once, when you do something; none run otherwise).
+// Settings → Animations turns them off, and so does Windows' "reduce motion".
+// ---------------------------------------------------------------------------
+let starTab = null, bumpAt = 0;
+// The blocked counter: a little bounce when it goes up (at most every 0.7 s, pages block in bursts).
+function bumpCount(el, v) {
+  const old = parseInt(el.textContent, 10) || 0, now = parseInt(v, 10) || 0;
+  el.textContent = v;
+  if (now > old && old > 0 && motionOK() && Date.now() - bumpAt > 700) {
+    bumpAt = Date.now();
+    el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.45)', offset: .3 }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+    const ic = el.parentElement && el.parentElement.querySelector('span');
+    if (ic) ic.animate([{ transform: 'none' }, { transform: 'translateY(-2px) rotate(-10deg)', offset: .3 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  }
+}
+// Bookmarking (Ctrl+D or the star): the star pops in with a few sparks.
+function popStar(star) {
+  if (!motionOK()) return;
+  star.animate([{ transform: 'scale(.3) rotate(-50deg)' }, { transform: 'scale(1.3) rotate(8deg)', offset: .55 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  const r = star.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 - Math.PI / 2, d = 16 + (k % 2) * 6;
+    const s = document.createElement('i'); s.className = 'spark';
+    Object.assign(s.style, { left: cx - 2.5 + 'px', top: cy - 2.5 + 'px' });
+    document.body.append(s);
+    s.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px, ${Math.sin(a) * d}px) scale(.3)`, opacity: 0 }],
+      { duration: 520, easing: 'cubic-bezier(.2,.8,.3,1)' }).finished.then(() => s.remove(), () => s.remove());
+  }
+}
+// A download starting: an arrow arcs from the address bar into the downloads button, which
+// then fills with its progress ring.
+function flyDownload() {
+  const to = $('#tb-dl').hidden ? $('#btn-downloads') : $('#tb-dl');
+  const bar = [$('#addr'), $('#urlbar')].find(e => e && e.offsetParent);
+  if (!motionOK() || !to || !bar || !to.offsetParent) return;
+  const a = bar.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const x0 = a.left + a.width * .5, y0 = a.top + a.height / 2, x1 = b.left + b.width / 2, y1 = b.top + b.height / 2;
+  const f = document.createElement('div'); f.className = 'dl-fly'; f.innerHTML = icon('download', 16);
+  Object.assign(f.style, { left: x0 - 14 + 'px', top: y0 - 14 + 'px' });
+  document.body.append(f);
+  const dx = x1 - x0, dy = y1 - y0, lift = Math.min(60, Math.abs(dx) * .25 + 20);
+  f.animate([{ transform: 'translate(0,0) scale(.6)', opacity: 0 }, { transform: `translate(${dx * .5}px, ${dy * .5 - lift}px) scale(1.15)`, opacity: 1, offset: .45 },
+    { transform: `translate(${dx}px, ${dy}px) scale(.5)`, opacity: .4 }], { duration: 620, easing: 'cubic-bezier(.45,0,.4,1)' })
+    .finished.then(() => { f.remove(); to.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: .35 }, { transform: 'scale(1)' }], { duration: 360, easing: 'ease-out' }); }, () => f.remove());
+}
+// Reload: the arrow spins once.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-nav="reload"], #sh-reload');
+  const ic = b && b.querySelector('svg');
+  if (ic && motionOK()) ic.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 480, easing: 'cubic-bezier(.4,0,.2,1)' });
+}, true);

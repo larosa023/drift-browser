@@ -119,7 +119,7 @@ function zapper(start) {
 // picks the box the item sits in (an ad's image usually has a wrapper or two the same size) and
 // fades it out. Resolves with { sel } to keep hiding on this site, or { big: true } when that
 // would be most of the page.
-function hideNow(at) {
+function hideNow(at, measure, still) {
   const vw = innerWidth, vh = innerHeight;
   const usable = (el) => el && el.nodeType === 1 && el !== document.documentElement && el !== document.body;
   let el = at ? document.elementFromPoint(at.x, at.y) : null;
@@ -139,12 +139,61 @@ function hideNow(at) {
   if (!sel) return Promise.resolve(null);
   const store = window.__driftHidden || (window.__driftHidden = {});
   store[sel] = { el, prev: el.style.getPropertyValue('display'), prio: el.style.getPropertyPriority('display') };
+  // Measure only: Drift takes a picture of this spot and then turns it to dust (see dust below).
+  if (measure) {
+    const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(vw, r.left + r.width), y1 = Math.min(vh, r.top + r.height);   // the part on screen
+    window.__driftPending = { el, sel };
+    return Promise.resolve({ sel, rect: x1 - x0 >= 4 && y1 - y0 >= 4 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null });
+  }
   const done = () => { el.style.setProperty('display', 'none', 'important'); return { sel }; };
-  if (!el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(done());
+  if (still || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve(done());
   el.style.setProperty('transform-origin', 'center');
   const a = el.animate([{ opacity: 1, transform: 'scale(1)', filter: 'blur(0)' }, { opacity: 0, transform: 'scale(.86)', filter: 'blur(6px)' }],
     { duration: 260, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
   return a.finished.then(() => { const out = done(); a.cancel(); el.style.removeProperty('transform-origin'); return out; }, done);
+}
+// Safari-style: the item crumbles into dust that drifts up and away, left to right. src is a
+// picture of the item Drift just took; the item itself is hidden at once.
+function dust(src, rect) {
+  const p = window.__driftPending; window.__driftPending = null;
+  if (!p || !p.el) return Promise.resolve(false);
+  p.el.style.setProperty('display', 'none', 'important');
+  const img = new Image(); img.src = src;
+  return img.decode().then(() => {
+    const w = Math.max(1, Math.round(rect.w)), h = Math.max(1, Math.round(rect.h));
+    const src2 = document.createElement('canvas'); src2.width = w; src2.height = h;
+    const sx = src2.getContext('2d', { willReadFrequently: true }); sx.drawImage(img, 0, 0, w, h);
+    const px = sx.getImageData(0, 0, w, h).data;
+    const step = Math.max(3, Math.ceil(Math.sqrt(w * h / 2600)));
+    const P = [];
+    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+      const i = (y * w + x) * 4; if (px[i + 3] < 20) continue;
+      P.push({ x, y, c: `rgb(${px[i]},${px[i + 1]},${px[i + 2]})`, vx: 25 + Math.random() * 70, vy: -(15 + Math.random() * 60), d: (x / w) * 380 + Math.random() * 160 });
+    }
+    const pad = 90, dpr = devicePixelRatio || 1, cv = document.createElement('canvas');
+    cv.width = (w + pad * 2) * dpr; cv.height = (h + pad * 2) * dpr;
+    cv.style.cssText = `position:fixed;left:${rect.x - pad}px;top:${rect.y - pad}px;width:${w + pad * 2}px;height:${h + pad * 2}px;pointer-events:none;z-index:2147483647`;
+    document.documentElement.append(cv);
+    const g = cv.getContext('2d'); g.scale(dpr, dpr);
+    const t0 = performance.now(), life = 520;
+    return new Promise((done) => {
+      const frame = (now) => {
+        const t = now - t0; g.clearRect(0, 0, w + pad * 2, h + pad * 2);
+        let alive = false;
+        for (const q of P) {
+          const k = (t - q.d) / life;
+          if (k >= 1) continue;
+          alive = true;
+          const e = Math.max(0, k), s = e * life / 1000;
+          g.globalAlpha = 1 - e * e;
+          g.fillStyle = q.c;
+          g.fillRect(pad + q.x + q.vx * s, pad + q.y + q.vy * s - 30 * s * s, step * (1 - e * .6), step * (1 - e * .6));
+        }
+        if (alive && t < 1400) requestAnimationFrame(frame); else { cv.remove(); done(true); }
+      };
+      requestAnimationFrame(frame);
+    });
+  }).catch(() => true);
 }
 // Undo of the above while the page is still open: brings the items back with a fade.
 function unhide(sels) {
@@ -161,4 +210,7 @@ function unhide(sels) {
 }
 module.exports = (start) => `(() => { ${selectorFor.toString()}; return (${zapper.toString()})(${JSON.stringify(start || null)}); })()`;
 module.exports.hideNow = (at) => `(() => { ${selectorFor.toString()}; return (${hideNow.toString()})(${JSON.stringify(at || null)}); })()`;
+module.exports.hideMeasure = (at) => `(() => { ${selectorFor.toString()}; return (${hideNow.toString()})(${JSON.stringify(at || null)}, true); })()`;
+module.exports.hideStill = (at) => `(() => { ${selectorFor.toString()}; return (${hideNow.toString()})(${JSON.stringify(at || null)}, false, true); })()`;
+module.exports.dust = (src, rect) => `(${dust.toString()})(${JSON.stringify(src)}, ${JSON.stringify(rect)})`;
 module.exports.unhide = (sels) => `(${unhide.toString()})(${JSON.stringify(sels || [])})`;

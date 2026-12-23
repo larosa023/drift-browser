@@ -1,6 +1,12 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.36.0', date: '2026-12-23', items: [
+    ['new', 'Hide this item turns the item to dust: it crumbles away left to right, like Safari.'],
+    ['new', 'Small animations for everyday moments: the bookmark star pops with sparks when you bookmark a page; a download flies from the address bar into the downloads button, which fills as it goes; a tab you pin flies up into Essentials (and back down when you unpin it); the blocked-ads counter bounces when it blocks something; the reload arrow spins; tabs fade gently as they go to sleep.'],
+    ['new', 'Settings → Look → Animations turns all of these off. They are also off when Windows is set to reduce motion.'],
+    ['fixed', 'Typing the address of a file (a .zip or .exe, say) in the address bar held the download as if the page had started it on its own. Typing it is you asking for it, so it now downloads.'],
+  ] },
   { version: '1.35.1', date: '2026-12-23', items: [
     ['fixed', 'Dragging an HTML file (or any file Drift can show, like a picture or PDF) from your computer onto a page did nothing. It now opens in a new tab, as in Chrome. Sites with their own drop area, like uploading to Gmail or Discord, still get the file.'],
   ] },

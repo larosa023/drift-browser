@@ -1057,3 +1057,10 @@ body.light #ask-wrap.dialog { background: rgba(20,20,30,.22); }
 #ask .ask-btns button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px color-mix(in srgb, var(--accent) 55%, transparent); }
 #ask .ask-btns button.risky { color: #e5484d; }
 #ask .ask-btns button { padding: 7px 13px; }
+
+/* One-off animation pieces (see the end of ui.js) */
+.spark { position: fixed; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); pointer-events: none; z-index: 60; }
+.dl-fly { position: fixed; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; pointer-events: none; z-index: 60;
+  background: var(--accent); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* A tab going to sleep fades rather than snapping dim. */
+.tab .title, .tab .fav, .ess img, .ess .letter { transition: opacity .7s ease; }
