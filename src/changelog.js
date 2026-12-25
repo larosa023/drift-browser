@@ -1,6 +1,15 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.38.0', date: '2026-12-25', items: [
+    ['new', 'Tabs playing sound show three little bouncing bars instead of a still speaker. Mute the tab and they stop.'],
+    ['new', 'A thin line runs along the top of the page while it loads, then shoots to the end and fades when it\'s done.'],
+    ['new', 'Switching workspaces slides the tab list in from the side you\'re heading to.'],
+    ['new', 'When a download finishes, a tick draws itself on the downloads button.'],
+    ['new', 'Notices with a button (Undo, Reload…) show a thin bar counting down until they go away.'],
+    ['improved', 'The zoom level and the blocked-ads count roll to their new number instead of jumping, and address bar suggestions drop in one after another.'],
+    ['improved', 'Switches in Settings and Tweaks spring across with a little squash when you press them.'],
+  ] },
   { version: '1.37.1', date: '2026-12-23', items: [
     ['fixed', 'Tweaks for X did nothing on X\'s new design: Hide the side column, Hide Premium and Grok upsells (including the floating Grok button) and Open on Following work again, on both the new and old layouts.'],
   ] },

@@ -197,6 +197,9 @@ function renderAddr() {
   const zb = $('#a-zoom'), z = S.nav.zoom || 100;
   zb.hidden = internal && z === 100;
   setHTML(zb, z === 100 ? icon('zoom', 15) : `<span>${z}%</span>`);
+  if (zoomWas.tab === S.activeId && zoomWas.z !== z && z !== 100 && zoomWas.z !== 100) rollIn(zb.firstElementChild, z > zoomWas.z);
+  zoomWas = { tab: S.activeId, z };
+  loadLine(!!S.nav.loading && !internal, S.activeId);
   zb.classList.toggle('on', z !== 100);
   zb.title = z === 100 ? 'Zoom' : `Zoom: ${z}% · click to change or reset`;
   $('#zp-val').textContent = z + '%';
@@ -338,6 +341,8 @@ function renderTabs() {
   const slideRect = slideFrom && slideFrom.getBoundingClientRect();
   queueMicrotask(() => slideSelection(slideRect));
   lastActiveId = S.activeId;
+  const wsFrom = lastWs; lastWs = S.ws;
+  if (wsFrom !== undefined && wsFrom !== S.ws && S.ws && wsFrom && motionOK()) queueMicrotask(() => slideWorkspace(wsFrom, S.ws));
   const ess = $('#essentials'), list = $('#tablist');
   const pinned = S.tabs.filter(t => t.pinned);
   // With workspaces on, the list shows the current workspace's tabs (Essentials are shared).
@@ -346,7 +351,7 @@ function renderTabs() {
   renderWsBar(wsList);
   syncKeyed(ess, pinned.map(t => ({
     id: t.id, cls: `ess ${t.id === S.activeId ? 'active' : ''} ${t.asleep ? 'asleep' : ''}`.trim(), title: S.settings.tabPreviews ? '' : tabTitle(t) + (t.asleep ? ' (not loaded)' : ''),
-    html: `${favHTML(t, 18)}${t.audible || t.muted ? `<button class="audio" data-act="mute" title="${t.muted ? 'Unmute' : 'Mute'} tab">${icon(t.muted ? 'muted' : 'sound', 13)}</button>` : ''}`,
+    html: `${favHTML(t, 18)}${t.audible || t.muted ? `<button class="audio" data-act="mute" title="${t.muted ? 'Unmute' : 'Mute'} tab">${audioIcon(t, 13)}</button>` : ''}`,
   })));
   // The + tile at the end (a wide "Add Essentials" bar while there are none) opens the
   // command bar to pick a site.
@@ -422,7 +427,7 @@ function tabRow(t, extra) {
   return {
     id: t.id, cls: `tab ${t.id === S.activeId ? 'active' : ''} ${t.asleep ? 'asleep' : ''} ${splitClass(t)}${S.grid && S.grid.ids.includes(t.id) ? ' in-grid' : ''}${extra || ''}`.replace(/\s+/g, ' ').trim(),
     title: S.settings.tabPreviews ? '' : tabTitle(t) + (t.asleep ? ' (sleeping)' : ''),   // the preview card replaces the tooltip
-    html: `${favHTML(t)}<span class="title">${esc(tabTitle(t))}</span>${S.grid && S.grid.ids.includes(t.id) ? `<span class="grid-ic" title="In the multiviewer">${icon('grid', 12)}</span>` : ''}${t.audible || t.muted || t.volume !== 1 ? `<button class="audio" data-act="mute" title="${t.muted ? 'Unmute' : 'Mute'} · volume ${Math.round(t.volume * 100)}% (scroll to adjust)">${icon(t.muted ? 'muted' : 'sound', 18)}</button>` : ''}<button class="close" data-act="close" title="Close (Ctrl+W)">${icon('x', 9)}</button>`,
+    html: `${favHTML(t)}<span class="title">${esc(tabTitle(t))}</span>${S.grid && S.grid.ids.includes(t.id) ? `<span class="grid-ic" title="In the multiviewer">${icon('grid', 12)}</span>` : ''}${t.audible || t.muted || t.volume !== 1 ? `<button class="audio" data-act="mute" title="${t.muted ? 'Unmute' : 'Mute'} · volume ${Math.round(t.volume * 100)}% (scroll to adjust)">${audioIcon(t, 18)}</button>` : ''}<button class="close" data-act="close" title="Close (Ctrl+W)">${icon('x', 9)}</button>`,
   };
 }
 const FOLDER_HEX = { blue: '#3b82f6', purple: '#8b5cf6', pink: '#ec4899', red: '#ef4444', orange: '#f97316', yellow: '#eab308', green: '#22c55e', teal: '#14b8a6', grey: '#94a3b8' };
@@ -987,6 +992,10 @@ function renderPalette(base, r) {
       <span class="pt"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${badge ? `<span class="badge">${badge}</span>` : ''}${paletteMode === 'ess' ? `<span class="badge add">${icon('plus', 11)} Add</span>` : ''}</div>`);
   });
   $('#p-results').innerHTML = html.join('');
+  // New rows drop in one after another; rows already showing stay still while you type.
+  const keys = items.map(key), fresh = motionOK() ? keys.map((k, i) => palKeys.has(k) ? -1 : i).filter(i => i >= 0) : [];
+  palKeys = new Set(keys);
+  fresh.slice(0, 10).forEach((i, n) => { const row = $('#p-results').querySelector(`.pr[data-i="${i}"]`); if (row) row.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: n * 22, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }); });
   if ($('#p-input').value.trim()) warm(paletteItems[paletteSel]);
 }
 
@@ -1361,6 +1370,9 @@ function renderDownloadIndicators() {
     dlLastCount = ds.length;
   }
   for (const d of ds) dlSeenIds.add(d.id);
+  // Everything finished: a tick draws itself on the downloads button.
+  if (dlWasActive && !active.length && ds.some(d => d.state === 'completed' && !d.seen)) tickDownload();
+  dlWasActive = active.length > 0;
   // Live progress notice over the page while anything downloads (in the window it started in).
   const mine = active.filter(d => !d.wid || d.wid === S.windowId);
   if (mine.length) {
@@ -2031,6 +2043,7 @@ window.drift.on('layout', (l) => {
   content = l.content;
   const pf = $('#page-frame');
   Object.assign(pf.style, { left: content.x + 'px', top: content.y + 'px', width: content.width + 'px', height: content.height + 'px' });
+  Object.assign($('#load-line').style, { left: content.x + 8 + 'px', top: content.y - 3 + 'px', width: Math.max(0, content.width - 16) + 'px' });
   pf.hidden = l.fullscreen;
   document.body.classList.toggle('fullscreen', !!l.fullscreen);
   lastLayout = l;
@@ -2552,7 +2565,7 @@ function bumpCount(el, v) {
   el.textContent = v;
   if (now > old && old > 0 && motionOK() && Date.now() - bumpAt > 700) {
     bumpAt = Date.now();
-    el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.45)', offset: .3 }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+    rollIn(el, true);
     const ic = el.parentElement && el.parentElement.querySelector('span');
     if (ic) ic.animate([{ transform: 'none' }, { transform: 'translateY(-2px) rotate(-10deg)', offset: .3 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
   }
@@ -2622,4 +2635,45 @@ function withThemeWipe(fn) {
   document.documentElement.style.setProperty('--wx', c.x + 'px'); document.documentElement.style.setProperty('--wy', c.y + 'px');
   document.documentElement.style.setProperty('--wr', Math.hypot(Math.max(c.x, innerWidth - c.x), Math.max(c.y, innerHeight - c.y)) + 'px');
   document.startViewTransition(fn);
+}
+
+// Tabs playing sound: three bouncing bars instead of a still speaker (muted shows the crossed-out one).
+function audioIcon(t, size) {
+  if (t.muted || !t.audible || !motionOK()) return icon(t.muted ? 'muted' : 'sound', size);
+  return `<span class="eq" style="--s:${size}px"><i></i><i></i><i></i></span>`;
+}
+// Switching workspaces: the tab list slides in from the side of the workspace you went to.
+let lastWs;
+function slideWorkspace(from, to) {
+  const ids = (S.settings.wsList || []).map(w => w.id), dir = ids.indexOf(to) >= ids.indexOf(from) ? 1 : -1;
+  $('#tablist').animate([{ transform: `translateX(${dir * 46}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  const on = document.querySelector('#ws-bar .ws.on'); if (on) on.animate([{ transform: 'scale(.8)' }, { transform: 'scale(1.12)', offset: .5 }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+}
+// A number changing (zoom level, blocked count): the new value rolls in from below or above.
+function rollIn(el, up) {
+  if (!el || !motionOK()) return;
+  el.animate([{ transform: `translateY(${up ? 70 : -70}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.3,1)' });
+}
+let zoomWas = {}, palKeys = new Set(), dlWasActive = false;
+// Page loading: a thin accent line along the top of the page creeps across, then shoots to the
+// end and fades when the page is done. Switching tabs shows the new tab's state without animating.
+let loadState = { tab: null, on: false }, loadTimer = 0;
+function loadLine(on, tab) {
+  const el = $('#load-line'), bar = el.firstElementChild;
+  if (!motionOK()) { el.className = ''; loadState = { tab, on }; return; }
+  if (tab !== loadState.tab) {
+    clearTimeout(loadTimer); el.className = on ? 'go instant' : '';
+    if (on) { void bar.offsetWidth; el.className = 'go'; }
+  } else if (on && !loadState.on) { clearTimeout(loadTimer); el.className = 'reset'; void bar.offsetWidth; el.className = 'go'; }
+  else if (!on && loadState.on) { el.className = 'done'; clearTimeout(loadTimer); loadTimer = setTimeout(() => { if (el.className === 'done') el.className = ''; }, 500); }
+  loadState = { tab, on };
+}
+function tickDownload() {
+  const b = $('#tb-dl').hidden ? $('#btn-downloads') : $('#tb-dl');
+  if (!motionOK() || !b || !b.offsetParent) return;
+  const r = b.getBoundingClientRect(), t = document.createElement('div'); t.className = 'dl-tick';
+  t.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>';
+  Object.assign(t.style, { left: r.left + r.width / 2 - 11 + 'px', top: r.top + r.height / 2 - 11 + 'px' });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 1400);
 }

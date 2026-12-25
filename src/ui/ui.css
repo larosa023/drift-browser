@@ -239,7 +239,7 @@ select {
   background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; outline: none;
 }
 .switch { width: 34px; height: 20px; border-radius: 10px; background: var(--press); position: relative; flex: none; transition: background .15s; }
-.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .26s cubic-bezier(.3,1.5,.5,1), width .12s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .switch.on { background: var(--accent); }
 .switch.on::after { transform: translateX(14px); }
 .seg { display: flex; background: var(--press); border-radius: 8px; padding: 2px; }
@@ -1076,3 +1076,34 @@ body.light #ask-wrap.dialog { background: rgba(20,20,30,.22); }
 @keyframes drift-wipe { from { clip-path: circle(0 at var(--wx) var(--wy)); } to { clip-path: circle(var(--wr) at var(--wx) var(--wy)); } }
 /* Settings → Look → Animations off: Drift's own pop-ups and fades stop too. */
 body.no-motion #ask, body.no-motion #palette, body.no-motion .panel, body.no-motion [id$="pop"], body.no-motion [id$="menu"] { animation: none !important; }
+
+/* Switches: the knob springs across with a little squash while pressed. */
+.switch:active::after { width: 18px; }
+.switch.on:active::after { transform: translateX(10px); }
+body.no-motion .switch::after { transition: none; }
+/* Playing-tab equaliser. */
+.eq { display: inline-flex; align-items: flex-end; justify-content: center; gap: 1.5px; width: var(--s); height: var(--s); padding-bottom: 1px; }
+.eq i { width: 2.5px; height: 100%; border-radius: 1px; background: var(--accent); transform-origin: bottom; animation: eqb .9s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-duration: .7s; animation-delay: -.3s; }
+.eq i:nth-child(3) { animation-duration: 1.05s; animation-delay: -.55s; }
+@keyframes eqb { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+.audio:hover .eq i { animation-play-state: paused; }
+/* Page loading line, just above the page. */
+#load-line { position: fixed; height: 2px; pointer-events: none; z-index: 5; opacity: 0; overflow: hidden; border-radius: 2px; }
+#load-line b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, transparent, var(--accent) 40%, var(--accent)); border-radius: 2px; box-shadow: 0 0 6px var(--accent); }
+#load-line.go { opacity: 1; }
+#load-line.go b { width: 85%; transition: width 9s cubic-bezier(.1,.7,.2,1); }
+#load-line.instant b, #load-line.reset b { transition: none; }
+#load-line.reset b { width: 0; }
+#load-line.done { opacity: 0; transition: opacity .3s .2s; }
+#load-line.done b { width: 100%; transition: width .2s ease-out; }
+/* Download finished tick. */
+.dl-tick { position: fixed; z-index: 50; pointer-events: none; animation: dltick 1.4s ease forwards; }
+.dl-tick svg { fill: var(--accent); stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.dl-tick circle { stroke: none; }
+.dl-tick path { stroke-dasharray: 16; stroke-dashoffset: 16; animation: dldraw .35s .15s ease-out forwards; }
+@keyframes dltick { 0% { transform: scale(.4); opacity: 0; } 15% { transform: scale(1.1); opacity: 1; } 25% { transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(.9); } }
+@keyframes dldraw { to { stroke-dashoffset: 0; } }
+/* Undo timer on notifications. */
+#toast .t-timer { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .55; transform-origin: left; animation: ttimer linear forwards; }
+@keyframes ttimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }

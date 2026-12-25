@@ -838,7 +838,7 @@ function showFloatingToast(t) {
   }
   toastToken = t.token;
   const view = toastView;   // this window's, even if another window is current when it loads
-  const send = () => { if (!view.webContents.isDestroyed()) view.webContents.send('show', { html: t.html, dark: isDark(), accent: accentColor() }); };
+  const send = () => { if (!view.webContents.isDestroyed()) view.webContents.send('show', { html: t.html, dark: isDark(), accent: accentColor(), ms: Math.max(1500, Math.min(15000, t.ms || 3200)), motion: settings.motion !== false }); };
   if (view.webContents.isLoading()) view.webContents.once('did-finish-load', send); else send();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(inThisWin(hideFloatingToast), Math.max(1500, Math.min(15000, t.ms || 3200)));
