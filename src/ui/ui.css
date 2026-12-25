@@ -1075,7 +1075,7 @@ body.light #ask-wrap.dialog { background: rgba(20,20,30,.22); }
 ::view-transition-new(root) { animation: drift-wipe .55s cubic-bezier(.4,0,.2,1); }
 @keyframes drift-wipe { from { clip-path: circle(0 at var(--wx) var(--wy)); } to { clip-path: circle(var(--wr) at var(--wx) var(--wy)); } }
 /* Settings → Look → Animations off: Drift's own pop-ups and fades stop too. */
-body.no-motion #ask, body.no-motion #palette, body.no-motion .panel, body.no-motion [id$="pop"], body.no-motion [id$="menu"] { animation: none !important; }
+body.no-motion #ask, body.no-motion #palette, body.no-motion .panel, body.no-motion [id$="pop"], body.no-motion [id$="menu"], body.no-motion #findbar { animation: none !important; }
 
 /* Switches: the knob springs across with a little squash while pressed. */
 .switch:active::after { width: 18px; }
@@ -1133,3 +1133,11 @@ body.tab-out .drag-lift { opacity: .55; }
 .dl.fresh .ic { animation: dlic .5s cubic-bezier(.3,1.6,.5,1); }
 @keyframes dlic { 0% { transform: scale(.6); } 100% { transform: none; } }
 body.no-motion .dl.prog .bar i { animation: none; }
+
+/* 1.41: more small moments (each plays once; Settings → Look → Animations turns them off) */
+#findbar:not([hidden]) { animation: droptop .2s cubic-bezier(.2,.8,.3,1); }
+#find-count { display: inline-block; }
+.zz { position: fixed; z-index: 50; pointer-events: none; font-style: normal; font-weight: 700; line-height: 1; color: var(--accent); }
+.priv-veil { position: fixed; inset: 0; z-index: 45; pointer-events: none;
+  background: radial-gradient(120% 80% at 50% 0, rgba(123, 75, 214, .34), rgba(123, 75, 214, .12) 60%, transparent); }
+#passwords-body .ib.ticked { color: #3ecf8e; }

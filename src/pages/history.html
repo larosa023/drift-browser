@@ -65,13 +65,14 @@
 </div>
 <script>
   const D = /*__DATA__*/null || { searches: [], sites: [], accent: '#ff6a3d', dark: true, tab: 'searches' };
-  document.body.className = D.dark ? 'dark' : 'light';
+  document.body.className = (D.dark ? 'dark' : 'light') + (D.motion !== false ? ' motion' : '');
   document.documentElement.style.setProperty('--accent', D.accent || '#ff6a3d');
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   D.searches.sort((a, b) => b.t - a.t); D.sites.sort((a, b) => b.last - a.last);
   let tab = D.tab === 'sites' ? 'sites' : 'searches', filter = '', engine = '', limit = 300;
+  let cascade = true;
 
   const ENGINE_COLORS = { Google: '#4285f4', YouTube: '#ff0033', Bing: '#00809d', DuckDuckGo: '#de5833', 'Brave Search': '#fb542b', Amazon: '#ff9900', Reddit: '#ff4500', Twitch: '#9146ff', X: '#555', Wikipedia: '#777', GitHub: '#6e40c9', eBay: '#e53238', TikTok: '#111', Perplexity: '#20808d', Startpage: '#6573ff', Yahoo: '#6001d2', Ecosia: '#36acb8' };
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 45% 45%)`; };
@@ -148,6 +149,10 @@
     if (tab === 'sites' && engine) html = `<div style="margin:4px 6px 0"><button class="ghost danger" id="del-host">Remove everything from ${esc(engine)}</button></div>` + html;
     if (list.length > limit) html += `<button class="ghost more" id="more">Show more (${(list.length - limit).toLocaleString()} left)</button>`;
     $('#list').innerHTML = html;
+    // The page opening, or switching between Searches and Sites: the first rows cascade in.
+    if (cascade && D.motion !== false) [...document.querySelectorAll('#list .day h2, #list .row')].slice(0, 16).forEach((el, n) =>
+      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: n * 22, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
+    cascade = false;
   }
 
   async function send(body) {
@@ -156,7 +161,7 @@
 
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.tab) { tab = b.dataset.tab; engine = ''; limit = 300; render(); return; }
+    if (b.dataset.tab) { cascade = tab !== b.dataset.tab; tab = b.dataset.tab; engine = ''; limit = 300; render(); return; }
     if ('eng' in b.dataset) { engine = b.dataset.eng; limit = 300; render(); return; }
     if (b.id === 'more') { limit += 500; render(); return; }
     if (b.id === 'del-host') {

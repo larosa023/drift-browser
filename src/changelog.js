@@ -1,6 +1,16 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.41.0', date: '2026-12-25', items: [
+    ['new', 'A tab going to sleep lets two little z\'s float up from its icon as it dims.'],
+    ['new', 'Opening a private window washes it in purple for a moment, and the Private badge pops in.'],
+    ['new', 'A new extension\'s button drops into the toolbar with a little bounce.'],
+    ['new', 'Address bar buttons answer when you press them: the force dark moon swings in (a sun spins in when you turn it off), the block-downloads arrow shakes, and the shield springs up or droops when you turn Drift\'s own blocker on or off for a site.'],
+    ['new', 'Find on page (Ctrl+F): the bar drops in, the match count rolls as you step through matches, and the bar shakes once when nothing matches.'],
+    ['new', 'Saved passwords: showing one blinks the eye and the letters unscramble into place, a login\'s details slide down when you open it, and copy buttons turn into a green tick for a moment.'],
+    ['improved', 'A wallpaper on the new tab page eases in from a little closer as it fades up. History\'s rows cascade in when it opens or when you switch between Searches and Sites, and the newest release on this page rises in line by line.'],
+    ['changed', 'Like the others, these follow Settings → Look → Animations.'],
+  ] },
   { version: '1.40.0', date: '2026-12-25', items: [
     ['new', 'Clicking the address field: the search dropdown unfolds out of it (or, with the address in the sidebar, the search box grows out of the field).'],
     ['new', 'The address slides in from the right when you go somewhere new, and from the left when you go back. The back and forward arrows nudge the way you went.'],

@@ -83,6 +83,9 @@
   @keyframes draw { from { stroke-dashoffset: var(--wl); } to { stroke-dashoffset: 0; } }
   @keyframes fadein { from { opacity: 0; } }
   @keyframes dotpop { from { transform: scale(0); } }
+  /* A wallpaper on the new tab settles in: it eases from a little closer as it fades up. */
+  body.motion.arrive.has-wp #wp { animation: wpin 1.3s cubic-bezier(.2,.8,.3,1) both; }
+  @keyframes wpin { from { opacity: 0; transform: scale(1.07); } }
   body.motion.arrive .site { animation: rise .42s cubic-bezier(.2,.8,.3,1) both; animation-delay: calc(.32s + var(--n) * 35ms); }
   .clock.roll { animation: roll .45s cubic-bezier(.2,.8,.3,1); }
   @keyframes roll { from { opacity: 0; transform: translateY(40%); filter: blur(3px); } }

@@ -4074,7 +4074,7 @@ function setupProtocol() {
     if (u.hostname === 'history') {
       let html = await fs.promises.readFile(path.join(PAGES_DIR, 'history.html'), 'utf8');
       const sites = [...history.values()].sort((a, b) => b.last - a.last).slice(0, 4000).map(h => ({ url: h.url, title: h.title || '', last: h.last, visits: h.visits }));
-      const data = { searches, sites, accent: accentColor(), dark: isDark(), tab: u.searchParams.get('tab') || 'searches' };
+      const data = { searches, sites, accent: accentColor(), dark: isDark(), motion: settings.motion !== false, tab: u.searchParams.get('tab') || 'searches' };
       const json = JSON.stringify(data).replace(/</g, '\\u003c');
       html = html.replace('/*__DATA__*/null', () => json);   // (a function: "$&" in a search mustn't be a pattern)
       return new Response(themed(html), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
@@ -4090,7 +4090,7 @@ function setupProtocol() {
     }
     if (u.hostname === 'whatsnew') {
       let html = await fs.promises.readFile(path.join(PAGES_DIR, 'whatsnew.html'), 'utf8');
-      const data = { entries: require('./changelog'), current: app.getVersion(), from: (u.searchParams.get('from') || '').replace(/[^\d.]/g, ''), accent: accentColor(), dark: isDark() };
+      const data = { entries: require('./changelog'), current: app.getVersion(), from: (u.searchParams.get('from') || '').replace(/[^\d.]/g, ''), accent: accentColor(), dark: isDark(), motion: settings.motion !== false };
       html = html.replace('/*__DATA__*/null', JSON.stringify(data).replace(/</g, '\\u003c'));
       return new Response(themed(html), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }

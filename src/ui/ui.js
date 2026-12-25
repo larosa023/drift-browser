@@ -133,6 +133,7 @@ function render() {
   sh.hidden = isInternal(url);
 
   setHTML($('#blocked-total'), S.blockedTotal ? `${icon('shield', 12)}${S.blockedTotal.toLocaleString()} blocked` : '');
+  toggleFlips();
   renderDownloadIndicators();
 
   renderTabs();
@@ -405,6 +406,7 @@ function renderTabs() {
     [...list.querySelectorAll(`.tab[data-f="${fid}"]`)].slice(0, 14).forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }],
       { duration: 240, delay: n * 28, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
   }
+  queueMicrotask(sleepZs);
 }
 // Look settings: font, tab size, page corners, see-through background, your own CSS.
 const UI_FONTS = {
@@ -1560,7 +1562,10 @@ if (window.ResizeObserver) {
 customElements.whenDefined('browser-action-list').then(() => {
   for (const id of ['#actions', '#actions-all']) {
     const root = $(id).shadowRoot;
-    if (root) new MutationObserver(() => { applyHiddenActions(); if (S && S.overlay === 'extmenu') renderExtMenu(); }).observe(root, { childList: true });
+    if (root) new MutationObserver((recs) => {
+      applyHiddenActions(); if (S && S.overlay === 'extmenu') renderExtMenu();
+      if (id === '#actions') for (const r of recs) for (const n of r.addedNodes) if (n.classList && n.classList.contains('action')) dropExtension(n);
+    }).observe(root, { childList: true });
   }
 });
 
@@ -1928,9 +1933,9 @@ $('#passwords-body').addEventListener('click', async (e) => {
   if (!row || !act) return;
   const id = row.dataset.pw; const p = PW.find(x => x.id === id); if (!p) return;
   const a = act.dataset.act;
-  if (a === 'toggle') { openPw = openPw === id ? null : id; renderPasswords(true); }
-  if (a === 'copy-user') { send('pw-copy', id, 'username'); toast(`${icon('copy')}<span>Username copied</span>`); }
-  if (a === 'copy-pass') { send('pw-copy', id, 'password'); toast(`${icon('copy')}<span>Password copied — clears in 30s</span>`); }
+  if (a === 'toggle') { openPw = openPw === id ? null : id; renderPasswords(true); if (openPw) openDetail(id); }
+  if (a === 'copy-user') { send('pw-copy', id, 'username'); toast(`${icon('copy')}<span>Username copied</span>`); copyTick(act); }
+  if (a === 'copy-pass') { send('pw-copy', id, 'password'); toast(`${icon('copy')}<span>Password copied — clears in 30s</span>`); copyTick(act); }
   if (a === 'reveal') {
     if (revealed[id] !== undefined) delete revealed[id];
     else {
@@ -1938,6 +1943,7 @@ $('#passwords-body').addEventListener('click', async (e) => {
       setTimeout(() => { delete revealed[id]; if (panel === 'passwords') renderPasswords(true); }, 20000);
     }
     renderPasswords(true);
+    revealAnim(id, revealed[id]);
   }
   if (a === 'open') send('navigate', p.url, true);
   if (a === 'edit') editPassword(p);
@@ -2041,7 +2047,7 @@ window.drift.on('state', (s) => {
   }
   const first = !S;
   if (themeChanging(s)) withThemeWipe(() => { S = s; render(); }); else { S = s; render(); }
-  if (first) playIntro();
+  if (first) { playIntro(); if (s.private) privateIntro(); }
   siteGlow();
   checkStaleOverlay();
   if (S.overlay === 'railpeek' && railWant && document.body.classList.contains('rail-open') && !document.body.classList.contains('rail-in')) startRailSweep();
@@ -2169,10 +2175,15 @@ window.drift.on('find-open', () => {
   $('#findbar').hidden = false;
   const i = $('#find-input'); setTimeout(() => { i.focus(); i.select(); if (i.value) send('find', i.value, true, false); }, 0);
 });
+let findWas = { active: 0, none: false };
 window.drift.on('find-result', ({ active, matches }) => {
-  const q = $('#find-input').value;
-  $('#find-count').textContent = q ? `${active}/${matches}` : '';
-  $('#findbar').classList.toggle('nomatch', !!q && matches === 0);
+  const q = $('#find-input').value, fb = $('#findbar'), none = !!q && matches === 0;
+  const cnt = $('#find-count'), txt = q ? `${active}/${matches}` : '';
+  if (cnt.textContent !== txt) { cnt.textContent = txt; if (txt && matches && active !== findWas.active) rollIn(cnt, active > findWas.active); }
+  fb.classList.toggle('nomatch', none);
+  // Nothing found: the bar gives a little shake (once, when it first finds nothing).
+  if (none && !findWas.none && motionOK()) fb.animate([{ transform: 'none' }, { transform: 'translateX(-5px)', offset: .18 }, { transform: 'translateX(5px)', offset: .4 }, { transform: 'translateX(-3px)', offset: .62 }, { transform: 'translateX(2px)', offset: .82 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  findWas = { active: matches ? active : 0, none };
 });
 // (Download start and progress are shown by renderDownloadIndicators.)
 window.drift.on('download-done', ({ id, name, state }) => {
@@ -2848,4 +2859,100 @@ function flyBookmark(id) {
   c.animate([{ transform: `translate(${dx}px, ${dy}px) scale(.4)`, opacity: 0 }, { transform: `translate(${dx * .45}px, ${dy * .45 - 18}px) scale(1.1)`, opacity: 1, offset: .5 }, { transform: 'none', opacity: 1 }],
     { duration: 560, delay: 220, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'backwards' })
     .finished.finally(() => { c.remove(); to.style.opacity = ''; to.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' }); });
+}
+
+// ---------------------------------------------------------------------------
+// 1.41: more small moments. Each plays once, when something happens, and follows Settings → Look → Animations.
+// A tab going to sleep: two little z's float up from its icon.
+const sleepWas = new Map();
+function sleepZs() {
+  const fresh = [];
+  for (const t of S.tabs) { const a = !!t.asleep; if (a && sleepWas.get(t.id) === false && t.id !== S.activeId) fresh.push(t.id); }
+  sleepWas.clear(); for (const t of S.tabs) sleepWas.set(t.id, !!t.asleep);
+  if (!motionOK() || !fresh.length || fresh.length > 4) return;   // (many at once: a workspace or start-up, nothing to see)
+  for (const id of fresh) {
+    const row = document.querySelector(`#tablist [data-id="${CSS.escape(String(id))}"], #essentials [data-id="${CSS.escape(String(id))}"]`);
+    const fav = row && (row.querySelector('.fav, img, .letter') || row);
+    if (!fav || !fav.offsetParent) continue;
+    const r = fav.getBoundingClientRect();
+    for (let k = 0; k < 2; k++) {
+      const z = document.createElement('i'); z.className = 'zz'; z.textContent = 'z';
+      Object.assign(z.style, { left: r.right - 5 + 'px', top: r.top - 3 + 'px', fontSize: 8 + k * 3 + 'px' });
+      document.body.append(z);
+      z.animate([{ transform: 'translate(0, 0) scale(.5)', opacity: 0 }, { transform: `translate(${3 + k * 2}px, -5px) scale(1)`, opacity: .9, offset: .3 },
+        { transform: `translate(${8 + k * 4}px, -17px) scale(1.1)`, opacity: 0 }], { duration: 1100, delay: k * 280, easing: 'ease-out', fill: 'backwards' })
+        .finished.then(() => z.remove(), () => z.remove());
+    }
+  }
+}
+// A private window opening: a purple veil washes over and fades, and the Private badge pops in.
+function privateIntro() {
+  if (!motionOK()) return;
+  const v = document.createElement('div'); v.className = 'priv-veil'; document.body.append(v);
+  v.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 950, easing: 'ease-out' }).finished.then(() => v.remove(), () => v.remove());
+  const b = $('#tb-private');
+  if (b) b.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 260, easing: 'cubic-bezier(.3,1.4,.5,1)', fill: 'backwards' });
+}
+// A new extension's button drops into the toolbar with a little bounce. Not at start-up, when they all arrive at once.
+const extSince = Date.now() + 5000;
+function dropExtension(btn) {
+  if (Date.now() < extSince || !motionOK()) return;
+  requestAnimationFrame(() => {
+    if (!btn.isConnected || btn.style.display === 'none') return;
+    btn.animate([{ transform: 'translateY(-22px) scale(.6)', opacity: 0 }, { transform: 'translateY(2px) scale(1.08)', opacity: 1, offset: .6 }, { transform: 'translateY(-1px)', offset: .8 }, { transform: 'none', opacity: 1 }],
+      { duration: 520, easing: 'cubic-bezier(.3,1.2,.5,1)' });
+  });
+}
+// Address bar switches: the shield springs up when you turn it on for a site and droops when you
+// turn it off, the moon swings in for force dark, and the block-downloads arrow shakes.
+let togWas = null;
+function toggleFlips() {
+  const now = { tab: S.activeId, url: S.nav.url, shield: !!S.nav.shieldsOn, dark: !!S.nav.dark, nodl: !!S.nav.noDl };
+  const w = togWas; togWas = now;
+  if (!w || w.tab !== now.tab || w.url !== now.url || !motionOK()) return;
+  if (w.shield !== now.shield) { flipIcon($('#btn-shield'), now.shield ? 'up' : 'down'); if (!S.uboId) flipIcon($('#a-shield'), now.shield ? 'up' : 'down'); }
+  if (w.dark !== now.dark) flipIcon($('#a-dark'), now.dark ? 'moon' : 'sun');
+  if (w.nodl !== now.nodl) flipIcon($('#a-nodl'), 'shake');
+}
+const FLIPS = {
+  up: [{ transform: 'scale(.4) translateY(5px)', opacity: .2 }, { transform: 'scale(1.22)', opacity: 1, offset: .55 }, { transform: 'none', opacity: 1 }],
+  down: [{ transform: 'none' }, { transform: 'rotate(-16deg) translateY(2px) scale(.9)', offset: .35 }, { transform: 'rotate(7deg)', offset: .7 }, { transform: 'none' }],
+  moon: [{ transform: 'rotate(-130deg) scale(.4)', opacity: 0 }, { transform: 'rotate(12deg) scale(1.15)', opacity: 1, offset: .65 }, { transform: 'none', opacity: 1 }],
+  sun: [{ transform: 'rotate(90deg) scale(.5)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+  shake: [{ transform: 'none' }, { transform: 'translateX(-3px) rotate(-8deg)', offset: .2 }, { transform: 'translateX(3px) rotate(8deg)', offset: .45 }, { transform: 'translateX(-2px)', offset: .7 }, { transform: 'none' }],
+};
+function flipIcon(btn, how) {
+  const ic = btn && btn.offsetParent && btn.querySelector('svg');
+  if (ic) ic.animate(FLIPS[how], { duration: how === 'shake' ? 380 : 480, easing: how === 'shake' || how === 'down' ? 'ease-out' : 'cubic-bezier(.3,1.3,.5,1)' });
+}
+// Saved passwords: showing one blinks the eye and the letters unscramble into place; opening a
+// login slides its details down; a copy button turns into a tick for a moment.
+function revealAnim(id, text) {
+  if (!motionOK()) return;
+  const row = document.querySelector(`#passwords-body [data-pw="${CSS.escape(id)}"]`); if (!row) return;
+  const eye = row.querySelector('[data-act="reveal"] svg'), v = row.querySelector('.v.secret');
+  if (eye) eye.animate([{ transform: 'none' }, { transform: 'scaleY(.1)', offset: .4 }, { transform: 'none' }], { duration: 300, easing: 'ease-in-out' });
+  if (!v) return;
+  if (text === undefined) { v.animate([{ opacity: 0, letterSpacing: '2px' }, { opacity: 1, letterSpacing: 'normal' }], { duration: 220, easing: 'ease-out' }); return; }
+  const real = String(text), chars = 'abcdefghjkmnpqrstuvwxyz23456789#$%&*';
+  let n = 0; const steps = 9;
+  const tick = () => {
+    if (!v.isConnected || revealed[id] !== text) return;
+    n++;
+    const done = Math.floor(real.length * n / steps);
+    v.textContent = real.slice(0, done) + [...real.slice(done)].map(() => chars[Math.random() * chars.length | 0]).join('');
+    if (n < steps) setTimeout(tick, 32); else v.textContent = real;
+  };
+  tick();
+}
+function openDetail(id) {
+  const d = motionOK() && document.querySelector(`#passwords-body [data-pw="${CSS.escape(id)}"] .pw-detail`);
+  if (d) d.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.3,1)' });
+}
+function copyTick(btn) {
+  if (!motionOK() || !btn.isConnected) return;
+  const was = btn.innerHTML;
+  btn.innerHTML = icon('check', 14); btn.classList.add('ticked');
+  btn.firstElementChild.animate([{ transform: 'scale(.3) rotate(-30deg)', opacity: 0 }, { transform: 'scale(1.2)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.classList.remove('ticked'); } }, 1200);
 }
