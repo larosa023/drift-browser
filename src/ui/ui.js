@@ -388,6 +388,13 @@ function renderTabs() {
     rows.push({ t, f: f ? f.id : '', fc: f ? FOLDER_HEX[f.color] || FOLDER_HEX.blue : '', inF: f ? ' in-folder' + (last ? ' folder-last' : '') : '' });
   });
   syncKeyed(list, rows.map(r => r.t ? { ...tabRow(r.t, r.inF), f: r.f, fc: r.fc } : r));
+  // A folder opening: its tabs drop out of the header one after another.
+  const opened = (S.folders || []).filter(f => !f.collapsed && foldWas.get(f.id) === true).map(f => f.id);
+  foldWas = new Map((S.folders || []).map(f => [f.id, !!f.collapsed]));
+  if (opened.length && motionOK()) for (const fid of opened) {
+    [...list.querySelectorAll(`.tab[data-f="${fid}"]`)].slice(0, 14).forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }],
+      { duration: 240, delay: n * 28, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
+  }
 }
 // Look settings: font, tab size, page corners, see-through background, your own CSS.
 const UI_FONTS = {
@@ -660,6 +667,7 @@ function endTabDrag(e, cancelled) {
     }
   }
   dragId = null;
+  dropLift(cancelled);
   // The half left empty for the preview: Drift fills it on a split drop; otherwise it closes again.
   if (splitSide) { splitSide = null; if (cancelled || tabDropAt(e.clientX, e.clientY, id).kind !== 'split') send('split-preview', null); }
   document.querySelectorAll('.drop-split').forEach(x => x.classList.remove('drop-split'));
@@ -681,8 +689,10 @@ document.addEventListener('pointermove', (e) => {
     p.dragging = true; dragId = p.id;
     p.el.classList.add('dragging');
     document.body.classList.add('tab-dragging');
+    liftTab(p.el, e);
     send('tab-drag-start', p.id);
   }
+  moveLift(e);
   showTabDrop(e);
 });
 document.addEventListener('pointerup', (e) => { if (tabPtr && e.pointerId === tabPtr.pid) endTabDrag(e, false); });
@@ -1129,6 +1139,7 @@ function renderSettings() {
       <div class="row"><span class="lbl">Font</span><select data-sel="uiFont">${Object.entries(UI_FONTS).map(([k, [n]]) => `<option value="${k}" ${k === (s.uiFont || 'default') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="row"><span class="lbl">Tab size</span><div class="seg">
         ${[['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']].map(([k, n]) => `<button class="${(s.tabSize || 'normal') === k ? 'on' : ''}" data-set="tabSize" data-val="${k}">${n}</button>`).join('')}</div></div>
+      <div class="row"><span class="lbl">Site colour<small>A soft glow in the corner of the sidebar takes the colour of the site you're on</small></span>${sw('siteGlow', s.siteGlow !== false)}</div>
       <div class="row"><span class="lbl">Animations<small>Tabs gliding into place, the bookmark star popping, downloads flying to their button, hidden items turning to dust</small></span>${sw('motion', s.motion !== false)}</div>
       <div class="row"><span class="lbl">Page scrollbars<small>${s.scrollbars === 'hidden' ? 'Hidden; scroll with the wheel, touchpad or keys' : s.scrollbars === 'system' ? 'Windows\' own scrollbars' : 'Slim and rounded; takes your accent colour when you grab it'}</small></span><div class="seg">
         ${[['drift', 'Drift'], ['hidden', 'Hidden'], ['system', 'Windows']].map(([k, n]) => `<button class="${(s.scrollbars || 'drift') === k ? 'on' : ''}" data-set="scrollbars" data-val="${k}">${n}</button>`).join('')}</div></div>
@@ -2008,7 +2019,10 @@ window.drift.on('state', (s) => {
     if (s.overlay === pendingOverlay.mode || Date.now() - pendingOverlay.at > 1000) pendingOverlay = null;
     else s.overlay = pendingOverlay.mode;
   }
+  const first = !S;
   if (themeChanging(s)) withThemeWipe(() => { S = s; render(); }); else { S = s; render(); }
+  if (first) playIntro();
+  siteGlow();
   checkStaleOverlay();
   if (S.overlay === 'railpeek' && railWant && document.body.classList.contains('rail-open') && !document.body.classList.contains('rail-in')) startRailSweep();
 });
@@ -2676,4 +2690,85 @@ function tickDownload() {
   Object.assign(t.style, { left: r.left + r.width / 2 - 11 + 'px', top: r.top + r.height / 2 - 11 + 'px' });
   document.body.append(t);
   setTimeout(() => t.remove(), 1400);
+}
+
+// ---------------------------------------------------------------------------
+// Site colour: a soft glow in the corner of the sidebar and toolbar takes the colour of the site
+// you're on, and drifts to the next site's colour as you switch tabs (Settings → Look).
+const glowCache = new Map();
+function iconColour(src) {
+  if (glowCache.has(src)) return Promise.resolve(glowCache.get(src));
+  return new Promise((done) => {
+    const img = new Image();
+    img.onload = () => {
+      let out = null;
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 16;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, 16, 16);
+        const d = x.getImageData(0, 0, 16, 16).data;
+        // Average the colourful pixels (greys and see-through ones count for little).
+        let r = 0, g = 0, b = 0, w = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+          const k = (d[i + 3] / 255) * Math.pow((mx - mn) / 255, 1.5) * (mx > 30 ? 1 : 0);
+          r += d[i] * k; g += d[i + 1] * k; b += d[i + 2] * k; w += k;
+        }
+        if (w > 3) out = vivid(r / w, g / w, b / w);
+      } catch {}
+      if (glowCache.size > 300) glowCache.clear();
+      glowCache.set(src, out); done(out);
+    };
+    img.onerror = () => { glowCache.set(src, null); done(null); };
+    img.src = src;
+  });
+}
+// The same hue, brightened to a pleasant glow (so dark or washed-out icons still give a colour).
+function vivid(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, dd = mx - mn;
+  let h = 0;
+  if (dd) h = mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
+  return `hsl(${Math.round(h * 60 + 360) % 360} ${Math.round(Math.max(58, Math.min(90, (dd / (1 - Math.abs(2 * l - 1) || 1)) * 100)))}% 56%)`;
+}
+let glowFor = null;
+function siteGlow() {
+  const on = S.settings.siteGlow !== false, act = S.tabs.find(t => t.id === S.activeId);
+  const src = on && act && /^data:image\//.test(act.favicon || '') ? act.favicon : '';
+  if (src === glowFor) return;
+  glowFor = src;
+  const el = $('#site-glow');
+  if (!src) { el.style.setProperty('--site', 'transparent'); return; }
+  iconColour(src).then((c) => { if (glowFor === src) el.style.setProperty('--site', c || 'transparent'); });
+}
+// Opening Drift: the sidebar's rows and the toolbar arrive in a quick cascade.
+function playIntro() {
+  if (!motionOK()) return;
+  const ease = 'cubic-bezier(.2,.8,.3,1)';
+  const rows = [...document.querySelectorAll('#essentials > *, #tablist > .tab, #tablist > .folder')].filter(e => e.offsetParent).slice(0, 16);
+  rows.forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 60 + n * 26, easing: ease, fill: 'backwards' }));
+  const bar = $('#titlebar'); if (bar) bar.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: ease });
+}
+// Dragging a tab: a lifted copy follows the pointer, tilted a little, and settles when you let go.
+let lift = null;
+function liftTab(el, e) {
+  if (!motionOK()) return;
+  const r = el.getBoundingClientRect(), c = el.cloneNode(true);
+  c.classList.remove('dragging', 'active'); c.classList.add('drag-lift');
+  Object.assign(c.style, { width: r.width + 'px', height: r.height + 'px', left: r.left + 'px', top: r.top + 'px' });
+  document.body.append(c);
+  lift = { c, dx: e.clientX - r.left, dy: e.clientY - r.top, home: r };
+  c.animate([{ transform: 'none', boxShadow: 'none' }, { transform: 'rotate(-2deg) scale(1.04)' }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
+}
+function moveLift(e) {
+  if (!lift) return;
+  lift.c.style.left = e.clientX - lift.dx + 'px'; lift.c.style.top = e.clientY - lift.dy + 'px';
+}
+function dropLift(cancelled) {
+  if (!lift) return;
+  const { c, home } = lift; lift = null;
+  const to = cancelled ? home : null, cr = c.getBoundingClientRect();
+  const dx = to ? to.left - cr.left : 0, dy = to ? to.top - cr.top : 0;
+  c.getAnimations().forEach(a => a.cancel());
+  c.animate([{ transform: 'rotate(-2deg) scale(1.04)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px)`, opacity: 0 }], { duration: cancelled ? 220 : 160, easing: 'ease-in' })
+    .finished.then(() => c.remove(), () => c.remove());
 }

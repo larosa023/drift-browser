@@ -1,6 +1,13 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.39.0', date: '2026-12-25', items: [
+    ['new', 'Site colour: a soft glow in the corner of the sidebar takes the colour of the site you\'re on, and drifts to the next site\'s colour as you switch tabs. Turn it off in Settings → Look.'],
+    ['new', 'Dragging a tab lifts a tilted copy that follows your pointer, and it settles back if you cancel.'],
+    ['new', 'Opening a folder drops its tabs out one after another.'],
+    ['new', 'Drift opens with a quick cascade of your tabs and toolbar.'],
+    ['new', 'New tab page: the tide line draws itself, the clock, search and your sites rise in, the clock rolls to each new minute, and the waves at the bottom drift slowly.'],
+  ] },
   { version: '1.38.0', date: '2026-12-25', items: [
     ['new', 'Tabs playing sound show three little bouncing bars instead of a still speaker. Mute the tab and they stop.'],
     ['new', 'A thin line runs along the top of the page while it loads, then shoots to the end and fades when it\'s done.'],

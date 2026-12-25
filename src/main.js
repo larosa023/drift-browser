@@ -89,6 +89,7 @@ const DEFAULT_SETTINGS = {
   removedExtensions: [],     // removed extensions whose folder couldn't be deleted yet
   blockSites: [],            // blocked sites: nothing from them loads at all, not even inside other pages
   blockedSites: [],          // no-download sites: nothing downloads while you're on them (or from them), subdomains included
+  siteGlow: true,            // the sidebar's corner glow takes the colour of the site you're on
   motion: true,              // Drift's small animations (tabs moving, the star popping, …)
   webgpu: false,             // offer WebGPU to sites (off: requesting it froze the window for seconds on some PCs)
   shareProcesses: false,     // tabs of the same site share one process (much less memory with many tabs; set at startup)
@@ -4103,6 +4104,7 @@ function setupProtocol() {
         blocked: blockedTotal,
         wallpaper: settings.wallpaperNewTab ? wallpaperCss() : '',
         wallpaperDim: settings.wallpaperDim, wallpaperBlur: settings.wallpaperBlur,
+        motion: settings.motion !== false,
       };
       html = html.replace('/*__DATA__*/null', JSON.stringify(data).replace(/</g, '\\u003c'));
       return new Response(themed(html), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });

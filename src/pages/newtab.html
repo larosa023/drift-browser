@@ -66,12 +66,32 @@
   body.has-wp form { background: color-mix(in srgb, var(--field) 78%, transparent); backdrop-filter: blur(14px); }
   body.has-wp .site .ic { background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(10px); }
     @media (prefers-reduced-motion: reduce) { .site .ic, .site.gone { transition: none; } }
+  /* Motion (Settings → Look → Animations): the swell drifts slowly; the page arrives in a short
+     cascade (clock, the tide line drawing itself, date, search, sites); the clock rolls each minute. */
+  /* The whole drawing moves (one wave per 20% of its width), so the GPU does it without repainting. */
+  .swell { right: auto; width: 125%; }
+  body.motion .swell { animation: drift 40s linear infinite; will-change: transform; }
+  @keyframes drift { to { transform: translateX(-20%); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+  body.motion.arrive .clock { animation: rise .5s cubic-bezier(.2,.8,.3,1) both; }
+  body.motion.arrive .date { animation: rise .5s .18s cubic-bezier(.2,.8,.3,1) both; }
+  body.motion.arrive #f { animation: rise .5s .26s cubic-bezier(.2,.8,.3,1) both; }
+  body.motion.arrive .stat { animation: rise .5s .5s ease both; }
+  body.motion.arrive .tide #wave { stroke-dasharray: var(--wl); animation: draw .9s .1s cubic-bezier(.5,0,.3,1) both; }
+  body.motion.arrive .tide #past { animation: fadein .4s .8s ease both; }
+  body.motion.arrive .tide #dot { animation: dotpop .45s .9s cubic-bezier(.3,1.6,.5,1) both; transform-box: fill-box; transform-origin: center; }
+  @keyframes draw { from { stroke-dashoffset: var(--wl); } to { stroke-dashoffset: 0; } }
+  @keyframes fadein { from { opacity: 0; } }
+  @keyframes dotpop { from { transform: scale(0); } }
+  body.motion.arrive .site { animation: rise .42s cubic-bezier(.2,.8,.3,1) both; animation-delay: calc(.32s + var(--n) * 35ms); }
+  .clock.roll { animation: roll .45s cubic-bezier(.2,.8,.3,1); }
+  @keyframes roll { from { opacity: 0; transform: translateY(40%); filter: blur(3px); } }
 </style>
 </head>
 <body class="dark">
   <div id="wp"></div><div id="wp-tint"></div>
-  <svg class="swell" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5">
-    <path d="M0 150q150 70 300 0t300 0 300 0 300 0"/><path d="M0 200q150 70 300 0t300 0 300 0 300 0" opacity=".7"/><path d="M0 250q150 70 300 0t300 0 300 0 300 0" opacity=".45"/></g></svg>
+  <svg class="swell" viewBox="0 0 1500 300" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.5">
+    <path d="M0 150q150 70 300 0t300 0 300 0 300 0 300 0"/><path d="M0 200q150 70 300 0t300 0 300 0 300 0 300 0" opacity=".7"/><path d="M0 250q150 70 300 0t300 0 300 0 300 0 300 0" opacity=".45"/></g></svg>
   <main class="col">
     <div class="clock" id="clock"></div>
     <svg class="tide" id="tide" viewBox="0 0 420 22" aria-hidden="true"><path id="wave" d="M2 11q26 -16 52 0t52 0 52 0 52 0 52 0 52 0 52 0 52 0"/><path class="past" id="past"/><circle id="dot" r="4.5" cx="2" cy="11"/></svg>
@@ -85,7 +105,8 @@
   <div class="stat" id="stat"></div>
 <script>
   const D = /*__DATA__*/null || { sites: [], accent: '#ff6a3d', dark: true, engine: 'Brave Search', searchUrl: 'https://search.brave.com/search?q=%s', blocked: 0 };
-  document.body.className = D.dark ? 'dark' : 'light';
+  document.body.className = (D.dark ? 'dark' : 'light') + (D.motion !== false ? ' motion arrive' : '');
+  if (D.motion !== false) setTimeout(() => document.body.classList.remove('arrive'), 1600);
   if (D.wallpaper) {
     document.body.classList.add('has-wp');
     const wp = document.getElementById('wp');
@@ -99,12 +120,15 @@
 
   const wave = document.getElementById('wave'), past = document.getElementById('past'), dot = document.getElementById('dot');
   const waveLen = wave.getTotalLength();
+  document.documentElement.style.setProperty('--wl', waveLen.toFixed(1));
   function tick() {
     const d = new Date();
     const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(d);
     const main = parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
     const ap = (parts.find(p => p.type === 'dayPeriod') || {}).value || '';
-    const c = document.getElementById('clock'); c.textContent = main;
+    const c = document.getElementById('clock'), was = c.firstChild ? c.firstChild.textContent : null;
+    c.textContent = main;
+    if (was !== null && was !== main && D.motion !== false) { c.classList.remove('roll'); void c.offsetWidth; c.classList.add('roll'); }
     if (ap) { const sm = document.createElement('small'); sm.textContent = ap; c.append(sm); }
     document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     // Where the day is on the tide line, and the part already gone by in the accent colour.
@@ -150,6 +174,7 @@
         if (r.ok) renderSites(await r.json());
       } catch { a.remove(); }
     });
+    a.style.setProperty('--n', sites.children.length);
     a.append(ic, label, x); sites.append(a);
   }
   }

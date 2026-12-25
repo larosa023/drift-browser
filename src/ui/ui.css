@@ -918,7 +918,7 @@ body.side-resizing, body.side-resizing * { cursor: ew-resize !important; user-se
 /* Tab folders */
 #tablist .folder { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px 0 8px; margin: 4px 0 2px; border-radius: 8px; cursor: default; color: var(--fg); font-size: 12.5px; font-weight: 600; user-select: none; position: relative; }
 #tablist .folder:hover { background: var(--hover); }
-#tablist .folder .fchev { display: grid; place-items: center; width: 12px; color: var(--muted); transition: transform .15s; }
+#tablist .folder .fchev { display: grid; place-items: center; width: 12px; color: var(--muted); transition: transform .3s cubic-bezier(.3,1.5,.5,1); }
 #tablist .folder.collapsed .fchev { transform: rotate(-90deg); }
 #tablist .folder .fic { display: grid; place-items: center; color: var(--fc); }
 #tablist .folder .fname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1107,3 +1107,15 @@ body.no-motion .switch::after { transition: none; }
 /* Undo timer on notifications. */
 #toast .t-timer { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .55; transform-origin: left; animation: ttimer linear forwards; }
 @keyframes ttimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* Site colour glow (see siteGlow in ui.js). --site is registered so the colour itself fades. */
+@property --site { syntax: '<color>'; inherits: true; initial-value: transparent; }
+#site-glow { position: fixed; inset: 0; pointer-events: none; --site: transparent; transition: --site .7s ease;
+  background: radial-gradient(520px 340px at 0 0, color-mix(in srgb, var(--site) 30%, transparent), transparent 72%),
+              radial-gradient(420px 260px at 0 100%, color-mix(in srgb, var(--site) 12%, transparent), transparent 70%); }
+body.dark #site-glow { opacity: .85; }
+body.no-motion #site-glow { transition: none; }
+
+/* A dragged tab's lifted copy. */
+.drag-lift { position: fixed; z-index: 60; pointer-events: none; margin: 0; background: var(--card); box-shadow: 0 10px 28px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.18); border-radius: 9px; transform-origin: 30% 50%; }
+body.tab-out .drag-lift { opacity: .55; }
