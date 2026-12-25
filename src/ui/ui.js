@@ -182,14 +182,19 @@ function renderAddr() {
     let host = url, rest = '';
     try { const u = new URL(url); host = u.hostname.replace(/^www\./, ''); rest = (u.pathname === '/' ? '' : u.pathname) + u.search; } catch {}
     setHTML(at, `${esc(host)}<span class="path">${esc(rest)}</span>`); setCls(at, 'a-text');
+    if (addrWas.tab === S.activeId && addrWas.url !== url && addrWas.url && !isInternal(addrWas.url) && motionOK()) {
+      const dir = Date.now() - navDir.at < 4000 ? navDir.d : 1; navDir = { d: 1, at: 0 };
+      at.animate([{ transform: `translateX(${dir * 22}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+    }
     setHTML(ai, icon(S.nav.secure ? 'lock' : 'info', 14)); setCls(ai, 'a-icon' + (S.nav.secure ? ' secure' : '') + ' clickable');
     ai.title = (S.nav.secure ? 'Connection is secure' : 'Connection is not secure') + ' · click for site info';
   }
+  addrWas = { tab: S.activeId, url };
   const internal = isInternal(url);
   const star = $('#a-star');
   star.hidden = internal;
   setHTML(star, icon(S.nav.bookmarked ? 'starfill' : 'star', 15));
-  if (S.nav.bookmarked && !star.classList.contains('on') && starTab === S.activeId) popStar(star);
+  if (S.nav.bookmarked && !star.classList.contains('on') && starTab === S.activeId) { popStar(star); starAt = Date.now(); }
   starTab = S.activeId;
   star.classList.toggle('on', S.nav.bookmarked);
   star.title = S.nav.bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
@@ -288,7 +293,8 @@ function syncKeyed(container, items) {
   const gone = [...have.values()];
   for (const el of [...container.children]) if (!el.dataset.id && !el.classList.contains('keep')) el.remove();   // stray drop markers
   // Lots at once (switching workspace, the first draw): no animation, it would only be busy.
-  if (!changed || born.length + gone.length > 6) {
+  const sweep = changed && sweepOK && gone.length > 6 && !born.length;
+  if (!changed || (born.length + gone.length > 6 && !sweep)) {
     for (const el of gone) el.remove();
     // Still fly a tab that just came from the other list (say, the first one pinned to an empty Essentials).
     if (born.length <= 2 && motionOK()) for (const el of born) queueMicrotask(() => flyIn(el));
@@ -302,7 +308,9 @@ function syncKeyed(container, items) {
     delete el.dataset.id; el.classList.add('keep', 'leaving');
     Object.assign(el.style, { position: 'absolute', left: (r.left - box.left + container.scrollLeft) + 'px', top: (r.top - box.top + container.scrollTop) + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none' });
     container.appendChild(el);
-    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+    const k = gone.indexOf(el);
+    (sweep ? el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-60px) rotate(-1.5deg)' }], { duration: 240, delay: Math.min(k, 18) * 24, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'both' })
+      : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' })).finished.then(() => el.remove(), () => el.remove());
   }
   for (const [el, a] of before) {
     if (!el.isConnected || !el.dataset.id) continue;
@@ -342,6 +350,8 @@ function renderTabs() {
   queueMicrotask(() => slideSelection(slideRect));
   lastActiveId = S.activeId;
   const wsFrom = lastWs; lastWs = S.ws;
+  // A sweep only for tabs actually closed: not a workspace switch or a folder folding away.
+  sweepOK = wsFrom === S.ws && !(S.folders || []).some(f => f.collapsed && foldWas.get(f.id) === false);
   if (wsFrom !== undefined && wsFrom !== S.ws && S.ws && wsFrom && motionOK()) queueMicrotask(() => slideWorkspace(wsFrom, S.ws));
   const ess = $('#essentials'), list = $('#tablist');
   const pinned = S.tabs.filter(t => t.pinned);
@@ -712,7 +722,7 @@ $('#btn-collapse').onclick = toggleRail;
 $('#tb-sidebar').onclick = toggleRail;
 $('#addr').addEventListener('click', (e) => {
   if (e.target.closest('#a-icon.clickable')) { openSiteInfo(); return; }
-  if (!e.target.closest('.a-btn, .a-shield')) openPalette(false, true);
+  if (!e.target.closest('.a-btn, .a-shield')) { morphFrom = $('#addr'); openPalette(false, true); }
 });
 $('#a-star').onclick = () => send('bm-toggle');
 $('#a-dark').onclick = () => send('force-dark-site');
@@ -795,7 +805,7 @@ document.querySelectorAll('[data-win=close]').forEach(b => b.oncontextmenu = (e)
 $('#btn-newtab').onclick = () => S && S.settings && S.settings.homeNewTab ? send('home-tab') : openPalette(true);
 $('#btn-newtab').addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('home-tab'); } });
 $('#btn-newtab').addEventListener('contextmenu', (e) => { e.preventDefault(); send('home-tab'); });
-$('#urlbar').onclick = (e) => { if (!e.target.closest('#btn-shield')) openPalette(false); };
+$('#urlbar').onclick = (e) => { if (!e.target.closest('#btn-shield')) { morphFrom = $('#urlbar'); openPalette(false); } };
 $('#btn-shield').onclick = (e) => openShields(e.currentTarget);
 let bmSources = null;
 $('#btn-settings').onclick = async () => {
@@ -887,6 +897,8 @@ function openPalette(newTab, anchored) {
   paletteMode = null;
   preparePalette(newTab, anchored);
   raiseOverlay('palette');
+  const from = morphFrom; morphFrom = null;
+  if (from) morphPalette(from);
 }
 // The command bar in "Add an Essential" mode: type a site, or pick an open tab, a bookmark or
 // a recent site; the pick is added to Essentials instead of opened.
@@ -1425,7 +1437,10 @@ function dlRows(ds) {
       : d.state === 'completed' ? (d.missing ? 'Moved or deleted' : [fmtBytes(d.received), fmtWhen(d.finished)].filter(Boolean).join(' · '))
       : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
     const canRetry = !prog && (d.state !== 'completed' || d.missing) && /^https?:/i.test(d.url || '');
-    return `<div class="dl ${ok ? 'done' : ''} ${prog ? 'prog' : ''}" data-dl="${d.id}" ${ok ? 'draggable="true" title="Drag to copy it somewhere else"' : ''}>
+    const was = dlStates.get(d.id); dlStates.set(d.id, d.state);
+    if (was === 'progressing' && ok) dlFresh.set(d.id, Date.now());
+    const fresh = Date.now() - (dlFresh.get(d.id) || 0) < 1500 && motionOK();
+    return `<div class="dl ${ok ? 'done' : ''} ${prog ? 'prog' : ''} ${fresh ? 'fresh' : ''}" data-dl="${d.id}" ${ok ? 'draggable="true" title="Drag to copy it somewhere else"' : ''}>
         <span class="ic">${icon('file', 18)}</span>
         <div class="meta"><div class="name" data-open title="${ok ? 'Open' : ''}">${esc(d.name)}</div><div class="sub">${esc(sub)}</div>
           ${prog ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
@@ -1728,6 +1743,11 @@ function renderBookmarks() {
   if (bmDrag != null || dragId != null) { bmPending = true; return; }
   bmPending = false;
   const box = $('#bm-items');
+  const known = bmKnown; bmKnown = new Set(BM.map(b => b.id));
+  // Just bookmarked the page you're on (star or Ctrl+D): one new item, for this page's address.
+  let fresh = known ? BM.filter(b => !known.has(b.id)) : [];
+  if (fresh.length !== 1 || !S || fresh[0].url !== S.nav.url) fresh = [];
+  queueMicrotask(() => fresh.forEach(b => flyBookmark(b.id)));
   box.innerHTML = BM.length ? BM.map(it => `
     <button class="bm ${it.type === 'folder' ? 'folder' : ''}" data-bm="${esc(it.id)}" draggable="true" title="${esc(it.type === 'folder' ? it.title : (it.title ? it.title + '\n' : '') + it.url)}">
       ${bmIcon(it)}${it.title ? `<span>${esc(it.title)}</span>` : ''}${it.type === 'folder' ? `<span style="display:flex;opacity:.6">${icon('chev', 12)}</span>` : ''}
@@ -2067,6 +2087,12 @@ window.drift.on('layout', (l) => {
     const r = l.preview.rect;
     Object.assign(ph.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' });
     setHTML(ph, `<div>${icon('split', 22)}<span>Split on the ${l.preview.side}</span></div>`);
+    if (ph.hidden && motionOK()) {
+      const o = { left: 'left center', right: 'right center', top: 'center top', bottom: 'center bottom' }[l.preview.side] || 'center';
+      ph.style.transformOrigin = o;
+      const sc = /left|right/.test(l.preview.side) ? 'scaleX(.3)' : 'scaleY(.3)';
+      ph.animate([{ transform: sc, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1.1)' });
+    }
     ph.hidden = false;
   } else ph.hidden = true;
   document.documentElement.style.setProperty('--th', (l.titleH || 40) + 'px');
@@ -2771,4 +2797,55 @@ function dropLift(cancelled) {
   c.getAnimations().forEach(a => a.cancel());
   c.animate([{ transform: 'rotate(-2deg) scale(1.04)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px)`, opacity: 0 }], { duration: cancelled ? 220 : 160, easing: 'ease-in' })
     .finished.then(() => c.remove(), () => c.remove());
+}
+
+// ---------------------------------------------------------------------------
+let morphFrom = null, addrWas = {}, navDir = { d: 1, at: 0 }, sweepOK = false, bmKnown = null, starAt = 0;
+const dlStates = new Map(), dlFresh = new Map();
+// Back / forward: the arrow nudges the way you went, and the address slides in from that side.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-nav="back"], [data-nav="forward"]');
+  if (!b) return;
+  const d = b.dataset.nav === 'back' ? -1 : 1; navDir = { d, at: Date.now() };
+  const ic = b.querySelector('svg');
+  if (ic && motionOK()) ic.animate([{ transform: 'none' }, { transform: `translateX(${d * 4}px)`, offset: .35 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' });
+}, true);
+// The command bar grows out of the address field you clicked: a panel stretches from the field
+// to the bar's size, and the bar's contents fade in as it lands.
+function morphPalette(from) {
+  if (!motionOK() || !from.offsetParent) return;
+  const pal = $('#palette'), a = from.getBoundingClientRect();
+  pal.classList.add('morphing');
+  requestAnimationFrame(() => {
+    const b = pal.getBoundingClientRect();
+    if (!b.width) { pal.classList.remove('morphing'); return; }
+    if (paletteAnchored) {   // the dropdown under the address field: it unfolds downward out of the field
+      pal.animate([{ clipPath: `inset(0 0 ${Math.max(0, b.height - a.height - 8)}px 0 round 12px)` }, { clipPath: 'inset(0 0 0 0 round 12px)' }], { duration: 280, delay: 30, easing: 'cubic-bezier(.3,.9,.3,1)', fill: 'backwards' })
+        .finished.finally(() => pal.classList.remove('morphing'));
+      return;
+    }
+    const g = document.createElement('div'); g.className = 'morph-ghost';
+    Object.assign(g.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+    document.body.append(g);
+    const ease = 'cubic-bezier(.3,.9,.3,1)', T = 300;
+    g.animate([{ clipPath: `inset(${a.top - b.top}px ${b.right - a.right}px ${b.bottom - a.bottom}px ${a.left - b.left}px round 10px)`, opacity: 1 },
+      { clipPath: 'inset(0 0 0 0 round 16px)', opacity: 1, offset: .8 }, { clipPath: 'inset(0 0 0 0 round 16px)', opacity: 0 }], { duration: T, delay: 40, easing: ease, fill: 'backwards' })
+      .finished.then(() => g.remove(), () => g.remove());
+    pal.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 0, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: T, delay: 40, easing: ease, fill: 'backwards' })
+      .finished.finally(() => pal.classList.remove('morphing'));
+  });
+}
+// A page you just bookmarked: a little copy of it flies from the star to its place in the bar.
+function flyBookmark(id) {
+  const star = $('#a-star'), to = document.querySelector(`#bm-items [data-bm="${CSS.escape(id)}"]`);
+  if (!motionOK() || !star || !to || !star.offsetParent || !to.offsetParent) return;
+  const a = star.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const c = to.cloneNode(true); c.className = 'bm bm-fly';
+  Object.assign(c.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' });
+  document.body.append(c);
+  const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
+  to.style.opacity = '0';
+  c.animate([{ transform: `translate(${dx}px, ${dy}px) scale(.4)`, opacity: 0 }, { transform: `translate(${dx * .45}px, ${dy * .45 - 18}px) scale(1.1)`, opacity: 1, offset: .5 }, { transform: 'none', opacity: 1 }],
+    { duration: 560, delay: 220, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'backwards' })
+    .finished.finally(() => { c.remove(); to.style.opacity = ''; to.animate([{ transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' }); });
 }

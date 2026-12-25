@@ -1,6 +1,14 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.40.0', date: '2026-12-25', items: [
+    ['new', 'Clicking the address field: the search dropdown unfolds out of it (or, with the address in the sidebar, the search box grows out of the field).'],
+    ['new', 'The address slides in from the right when you go somewhere new, and from the left when you go back. The back and forward arrows nudge the way you went.'],
+    ['new', 'Closing lots of tabs at once (Close other tabs, Close tabs below) sweeps them away one after another.'],
+    ['new', 'Bookmarking a page sends a little copy of it flying from the star into its place in the bookmarks bar.'],
+    ['new', 'Downloads: the progress bar has a moving sheen while a file comes in, and a finished download flashes once in the list.'],
+    ['improved', 'Dragging a tab to split the window: the placeholder grows in from its side. Notices over the page rise in with a little spring.'],
+  ] },
   { version: '1.39.0', date: '2026-12-25', items: [
     ['new', 'Site colour: a soft glow in the corner of the sidebar takes the colour of the site you\'re on, and drifts to the next site\'s colour as you switch tabs. Turn it off in Settings → Look.'],
     ['new', 'Dragging a tab lifts a tilted copy that follows your pointer, and it settles back if you cancel.'],

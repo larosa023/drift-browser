@@ -6,7 +6,8 @@
   <link rel="stylesheet" href="ui.css">
   <style>
     html, body { background: transparent !important; margin: 0; overflow: hidden; }
-    #toast { position: fixed; left: 12px; bottom: 12px; max-width: 520px; animation: pop .2s ease-out; }
+    #toast { position: fixed; left: 12px; bottom: 12px; max-width: 520px; animation: rise .38s cubic-bezier(.2,.9,.3,1.15); }
+    @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.96); } }
   </style>
 </head>
 <body class="dark">
