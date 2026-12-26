@@ -196,6 +196,9 @@ function renderAddr() {
   star.hidden = internal;
   setHTML(star, icon(S.nav.bookmarked ? 'starfill' : 'star', 15));
   if (S.nav.bookmarked && !star.classList.contains('on') && starTab === S.activeId) { popStar(star); starAt = Date.now(); }
+  else if (!S.nav.bookmarked && star.classList.contains('on') && starTab === S.activeId && motionOK()) {   // un-bookmarking: the star deflates
+    const sv = star.querySelector('svg'); if (sv) sv.animate([{ transform: 'scale(1.15)' }, { transform: 'scale(.6) rotate(-25deg)', opacity: .5, offset: .45 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+  }
   starTab = S.activeId;
   star.classList.toggle('on', S.nav.bookmarked);
   star.title = S.nav.bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
@@ -295,7 +298,8 @@ function syncKeyed(container, items) {
   for (const el of [...container.children]) if (!el.dataset.id && !el.classList.contains('keep')) el.remove();   // stray drop markers
   // Lots at once (switching workspace, the first draw): no animation, it would only be busy.
   const sweep = changed && sweepOK && gone.length > 6 && !born.length;
-  if (!changed || (born.length + gone.length > 6 && !sweep)) {
+  const fold = changed && gone.some(el => foldTo.has(el.dataset.id));
+  if (!changed || (born.length + gone.length > 6 && !sweep && !fold)) {
     for (const el of gone) el.remove();
     // Still fly a tab that just came from the other list (say, the first one pinned to an empty Essentials).
     if (born.length <= 2 && motionOK()) for (const el of born) queueMicrotask(() => flyIn(el));
@@ -310,6 +314,11 @@ function syncKeyed(container, items) {
     Object.assign(el.style, { position: 'absolute', left: (r.left - box.left + container.scrollLeft) + 'px', top: (r.top - box.top + container.scrollTop) + 'px', width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none' });
     container.appendChild(el);
     const k = gone.indexOf(el);
+    if (foldTo.has(gid)) {   // a folder closing: its tabs tuck up into the folder's row, the bottom one first
+      el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${foldTo.get(gid) - r.top}px) scale(.96)` }], { duration: 220, delay: Math.min(gone.length - 1 - k, 10) * 18, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'both' })
+        .finished.then(() => el.remove(), () => el.remove());
+      continue;
+    }
     (sweep ? el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-60px) rotate(-1.5deg)' }], { duration: 240, delay: Math.min(k, 18) * 24, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'both' })
       : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' })).finished.then(() => el.remove(), () => el.remove());
   }
@@ -398,7 +407,9 @@ function renderTabs() {
     const last = f && !(normal[i + 1] && normal[i + 1].folder === f.id);
     rows.push({ t, f: f ? f.id : '', fc: f ? FOLDER_HEX[f.color] || FOLDER_HEX.blue : '', inF: f ? ' in-folder' + (last ? ' folder-last' : '') : '' });
   });
+  markFolding(list);
   syncKeyed(list, rows.map(r => r.t ? { ...tabRow(r.t, r.inF), f: r.f, fc: r.fc } : r));
+  foldTo.clear();
   // A folder opening: its tabs drop out of the header one after another.
   const opened = (S.folders || []).filter(f => !f.collapsed && foldWas.get(f.id) === true).map(f => f.id);
   foldWas = new Map((S.folders || []).map(f => [f.id, !!f.collapsed]));
@@ -406,7 +417,7 @@ function renderTabs() {
     [...list.querySelectorAll(`.tab[data-f="${fid}"]`)].slice(0, 14).forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(-10px) scale(.97)' }, { opacity: 1, transform: 'none' }],
       { duration: 240, delay: n * 28, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
   }
-  queueMicrotask(sleepZs);
+  queueMicrotask(sleepZs); queueMicrotask(tabPops);
 }
 // Look settings: font, tab size, page corners, see-through background, your own CSS.
 const UI_FONTS = {
@@ -475,7 +486,14 @@ function renderWsBar(wsList) {
   bar.__key = key;
   bar.innerHTML = wsList.map(w => `<button class="ws ${w.id === S.ws ? 'on' : ''}" data-ws="${esc(w.id)}" title="${esc(w.name)}${w.id === S.ws ? '' : ' (switch)'} · right-click to rename"><span class="wi">${wsIcon(w)}</span><span class="wn">${esc(w.name)}</span></button>`).join('')
     + `<button class="ws add" data-wsadd title="New workspace">${icon('plus', 13)}</button>`;
+  // A workspace you just made: its button pops into the bar.
+  const ids = wsList.map(w => w.id), was = wsKnown; wsKnown = ids;
+  if (was && motionOK()) for (const id of ids) if (!was.includes(id)) {
+    const b = bar.querySelector(`[data-ws="${CSS.escape(id)}"]`);
+    if (b) b.animate([{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.18)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 440, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  }
 }
+let wsKnown = null;
 function editWorkspace(w) {
   const isNew = !w;
   w = w || { name: '', icon: WS_ICONS[(S.settings.wsList || []).length % WS_ICONS.length] };
@@ -836,6 +854,7 @@ function togglePanel(name) {
   volKey = '';
   if (panel === 'extensions') send('ext-list');
   render();
+  slidePanel();
 }
 
 // Peek: reveal a floating sidebar when the mouse touches the left edge
@@ -1281,6 +1300,7 @@ function renderSettings() {
       <div class="row"><span class="lbl">What's new<small>Changes in recent updates</small></span><button class="mini" id="whats-new">Open</button></div>
     </div>`);
   filterSettings();
+  pickPop();
 }
 // Settings search: shows only the rows (and shortcuts) that mention what you type.
 function filterSettings() {
@@ -1457,7 +1477,7 @@ function dlClick(e, after) {
   const id = Number(row.dataset.dl);
   if (e.target.closest('[data-cancel]')) send('cancel-download', id);
   else if (e.target.closest('[data-retry]')) send('retry-download', id);
-  else if (e.target.closest('[data-remove]')) send('remove-download', id);
+  else if (e.target.closest('[data-remove]')) slideAway([row], () => send('remove-download', id));
   else if (e.target.closest('[data-show]')) { send('show-download', id); after && after(); }
   else if (row.classList.contains('done') && (e.target.closest('[data-open]') || after)) { send('open-download', id); after && after(); }
 }
@@ -1495,7 +1515,7 @@ function renderDownloads() {
     dlRows(ds) + `<button class="link" id="dl-clear" style="margin-top:6px">Clear list</button>`);
 }
 $('#downloads-body').addEventListener('click', (e) => {
-  if (e.target.id === 'dl-clear') return send('clear-downloads');
+  if (e.target.id === 'dl-clear') return slideAway([...$('#downloads-body').querySelectorAll('.dl:not(.prog)')], () => send('clear-downloads'));
   dlClick(e);
 });
 $('#downloads-body').addEventListener('dragstart', dlDragStart);
@@ -1869,7 +1889,7 @@ function openModal(html, onSubmit, focusSel) {
   modalSubmit = onSubmit;
   $('#modal-wrap').hidden = false;
   raiseOverlay('modal');
-  setTimeout(() => { const f = m.querySelector(focusSel || 'input'); if (f) { f.focus(); f.select(); } }, 30);
+  setTimeout(() => { const f = m.querySelector(focusSel || 'input'); if (f) { f.focus(); if (f.select) f.select(); } }, 30);
 }
 function closeModal() { pendingOverlay = null; modalSubmit = null; send('overlay', null); }
 $('#modal').addEventListener('submit', (e) => {
@@ -2078,6 +2098,9 @@ window.drift.on('qr', (q) => {
     <div class="qr-box">${q.svg}</div>
     <div class="qr-url" title="${esc(q.url)}">${esc(q.url)}</div>
     <div class="actions"><span class="grow"></span><button type="button" data-m="cancel" class="primary">Done</button></div>`, null, 'button');
+  // The code opens out from its centre.
+  const qr = motionOK() && $('#modal .qr-box svg');
+  if (qr) qr.animate([{ clipPath: 'circle(0% at 50% 50%)', transform: 'scale(.92)' }, { clipPath: 'circle(75% at 50% 50%)', transform: 'none' }], { duration: 520, delay: 120, easing: 'cubic-bezier(.3,.8,.3,1)', fill: 'backwards' });
 });
 window.drift.on('layout', (l) => {
   content = l.content;
@@ -2955,4 +2978,71 @@ function copyTick(btn) {
   btn.innerHTML = icon('check', 14); btn.classList.add('ticked');
   btn.firstElementChild.animate([{ transform: 'scale(.3) rotate(-30deg)', opacity: 0 }, { transform: 'scale(1.2)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: 'cubic-bezier(.3,1.4,.5,1)' });
   setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; btn.classList.remove('ticked'); } }, 1200);
+}
+
+// ---------------------------------------------------------------------------
+// 1.42: the next batch. Same rules: each plays once, and Settings → Look → Animations turns them off.
+// Opening Settings, Downloads, Passwords, Extensions or Volume: the panel slides in and its rows
+// follow one after another; closing it slides the tab list back.
+function slidePanel() {
+  if (!motionOK()) return;
+  const el = panel ? $(`#${panel}-panel`) : $('#main-panel');
+  if (!el || !el.offsetParent) return;
+  el.animate([{ opacity: 0, transform: `translateX(${panel ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  if (!panel) return;
+  requestAnimationFrame(() => {
+    const rows = [...el.querySelectorAll('.panel-body > *, .panel-body .row')].filter(r => r.offsetParent && r.getBoundingClientRect().top < innerHeight).slice(0, 14);
+    rows.forEach((r, n) => r.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 40 + n * 18, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
+  });
+}
+// A page finishing loading: its icon pops in where the spinner was. Muting a tab: the speaker
+// gives a little shake; unmuting it, the bars spring back.
+const tabWas = new Map();
+function tabPops() {
+  const now = new Map(S.tabs.map(t => [t.id, { load: !!t.loading && !t.asleep, mute: !!t.muted }]));
+  const popped = [], muted = [];
+  for (const [id, n] of now) { const w = tabWas.get(id); if (!w) continue; if (w.load && !n.load) popped.push(id); if (w.mute !== n.mute) muted.push([id, n.mute]); }
+  tabWas.clear(); for (const [k, v] of now) tabWas.set(k, v);
+  if (!motionOK()) return;
+  const row = (id) => document.querySelector(`#tablist [data-id="${CSS.escape(String(id))}"], #essentials [data-id="${CSS.escape(String(id))}"]`);
+  if (popped.length <= 3) for (const id of popped) {
+    const r = row(id), f = r && r.querySelector('.fav img, img.fav, .fav, img, .letter');
+    if (f && f.offsetParent) f.animate([{ transform: 'scale(.4)', opacity: .3 }, { transform: 'scale(1.18)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  }
+  for (const [id, m] of muted) {
+    const r = row(id), b = r && r.querySelector('.audio'), a = b && b.firstElementChild;
+    if (a && b.offsetParent) a.animate(m ? FLIPS.shake : FLIPS.up, { duration: m ? 380 : 420, easing: m ? 'ease-out' : 'cubic-bezier(.3,1.3,.5,1)' });
+  }
+}
+// Closing a folder: note where its row is, so its tabs can tuck up into it (see syncKeyed).
+const foldTo = new Map();
+function markFolding(list) {
+  foldTo.clear();
+  if (!motionOK()) return;
+  for (const f of S.folders || []) {
+    if (!f.collapsed || foldWas.get(f.id) !== false) continue;
+    const head = list.querySelector(`[data-id="${CSS.escape('f:' + f.id)}"]`); if (!head) continue;
+    const top = head.getBoundingClientRect().top;
+    for (const el of list.querySelectorAll(`.tab[data-f="${CSS.escape(f.id)}"]`)) if (el.dataset.id !== String(S.activeId)) foldTo.set(el.dataset.id, top);
+  }
+}
+// Removing downloads: the rows slide off to the right (one after another for Clear list), then go.
+function slideAway(rows, done) {
+  rows = rows.filter(r => r && r.offsetParent);
+  if (!motionOK() || !rows.length) return done();
+  rows.slice(0, 12).forEach((r, n) => r.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(48px)' }], { duration: 200, delay: n * 30, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }));
+  setTimeout(done, 200 + Math.min(rows.length - 1, 11) * 30);
+}
+// Picking a colour or a wallpaper in Settings: the one you chose pops, with a ring around it.
+let swPick = null;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-set="accent"][data-val], [data-wp]');
+  if (b) swPick = { sel: b.dataset.wp !== undefined ? `[data-wp="${CSS.escape(b.dataset.wp)}"]` : `[data-set="accent"][data-val="${CSS.escape(b.dataset.val)}"]`, at: Date.now() };
+}, true);
+function pickPop() {
+  if (!swPick || Date.now() - swPick.at > 2000 || !motionOK()) return;
+  const b = document.querySelector(`#settings-panel ${swPick.sel}`);
+  if (!b || !b.classList.contains('on')) return;
+  swPick = null;
+  b.animate([{ transform: 'scale(.8)', boxShadow: '0 0 0 0 color-mix(in srgb, currentColor 60%, transparent)' }, { transform: 'scale(1.12)', offset: .5 }, { transform: 'none', boxShadow: '0 0 0 8px transparent' }], { duration: 460, easing: 'cubic-bezier(.3,1.3,.5,1)' });
 }

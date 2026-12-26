@@ -73,6 +73,13 @@
   D.searches.sort((a, b) => b.t - a.t); D.sites.sort((a, b) => b.last - a.last);
   let tab = D.tab === 'sites' ? 'sites' : 'searches', filter = '', engine = '', limit = 300;
   let cascade = true;
+  // Removing an entry: its row slides off to the right before the list closes up.
+  function gone(b, then) {
+    const row = b.closest('.row');
+    if (!row || D.motion === false) return then();
+    row.style.pointerEvents = 'none';
+    row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }).finished.then(then, then);
+  }
 
   const ENGINE_COLORS = { Google: '#4285f4', YouTube: '#ff0033', Bing: '#00809d', DuckDuckGo: '#de5833', 'Brave Search': '#fb542b', Amazon: '#ff9900', Reddit: '#ff4500', Twitch: '#9146ff', X: '#555', Wikipedia: '#777', GitHub: '#6e40c9', eBay: '#e53238', TikTok: '#111', Perplexity: '#20808d', Startpage: '#6573ff', Yahoo: '#6001d2', Ecosia: '#36acb8' };
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 45% 45%)`; };
@@ -168,8 +175,8 @@
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again to remove'; return; }
       const h = engine; D.sites = D.sites.filter(s => hostOf(s.url) !== h); send({ hosts: [h] }); engine = ''; render(); return;
     }
-    if (b.dataset.delSearch) { e.preventDefault(); const t = Number(b.dataset.delSearch); D.searches = D.searches.filter(s => s.t !== t); send({ searches: [t] }); render(); return; }
-    if (b.dataset.delSite) { e.preventDefault(); const u = b.dataset.delSite; D.sites = D.sites.filter(s => s.url !== u); send({ sites: [u] }); render(); return; }
+    if (b.dataset.delSearch) { e.preventDefault(); const t = Number(b.dataset.delSearch); D.searches = D.searches.filter(s => s.t !== t); send({ searches: [t] }); gone(b, render); return; }
+    if (b.dataset.delSite) { e.preventDefault(); const u = b.dataset.delSite; D.sites = D.sites.filter(s => s.url !== u); send({ sites: [u] }); gone(b, render); return; }
     if (b.id === 'clear') {
       // Two clicks: the first arms it.
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again to clear'; setTimeout(() => { if (b.classList.contains('armed')) render(); }, 4000); return; }

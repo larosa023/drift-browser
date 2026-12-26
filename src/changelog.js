@@ -1,6 +1,18 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.42.0', date: '2026-12-26', items: [
+    ['new', 'Settings, Downloads, Passwords, Extensions and the volume mixer slide in over the tab list, and their rows follow one after another. Closing them slides your tabs back.'],
+    ['new', 'A page finishing loading: its icon pops in where the spinner was.'],
+    ['new', 'Muting a tab gives its speaker a little shake; unmuting it springs back.'],
+    ['new', 'Closing a folder tucks its tabs up into the folder\'s row.'],
+    ['new', 'Removing a bookmark deflates the star.'],
+    ['new', 'Removing a download, or clearing the list, slides the rows away instead of making them vanish. Entries you remove from History slide away too.'],
+    ['new', 'Reader view: the title rises in, then the article.'],
+    ['new', 'Open on your phone: the QR code opens out from its centre.'],
+    ['new', 'Picking a colour or a wallpaper in Settings pops the one you chose, with a ring around it. A new workspace pops into the workspace bar.'],
+    ['changed', 'Like the others, these follow Settings → Look → Animations.'],
+  ] },
   { version: '1.41.0', date: '2026-12-25', items: [
     ['new', 'A tab going to sleep lets two little z\'s float up from its icon as it dims.'],
     ['new', 'Opening a private window washes it in purple for a moment, and the Private badge pops in.'],

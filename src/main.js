@@ -4084,7 +4084,7 @@ function setupProtocol() {
       const nonce = require('crypto').randomBytes(12).toString('base64');
       const art = readerStore.get(String(u.searchParams.get('a') || '')) || null;
       const orig = String(u.searchParams.get('u') || '');
-      const data = { article: art, url: /^https?:\/\//i.test(orig) ? orig : '', accent: accentColor(), dark: isDark() };
+      const data = { article: art, url: /^https?:\/\//i.test(orig) ? orig : '', accent: accentColor(), dark: isDark(), motion: settings.motion !== false };
       html = html.split('__NONCE__').join(nonce).replace('/*__DATA__*/null', () => JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
       return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     }

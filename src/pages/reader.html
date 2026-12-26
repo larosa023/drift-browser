@@ -105,6 +105,8 @@
     const first = art.querySelector('h1, h2');
     if (first && first.textContent.trim() === (a.title || '').trim()) first.remove();
     main.append(head, art);
+    // Opening reader view: the title rises in, then the article (Settings → Look → Animations).
+    if (D.motion !== false) [site, h1, meta, art].forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: n * 70, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
   }
   apply();
 </script>
