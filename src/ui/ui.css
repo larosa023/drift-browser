@@ -1141,3 +1141,8 @@ body.no-motion .dl.prog .bar i { animation: none; }
 .priv-veil { position: fixed; inset: 0; z-index: 45; pointer-events: none;
   background: radial-gradient(120% 80% at 50% 0, rgba(123, 75, 214, .34), rgba(123, 75, 214, .12) 60%, transparent); }
 #passwords-body .ib.ticked { color: #3ecf8e; }
+
+/* 1.42: the command bar's highlight glides between results */
+#p-results .pr { position: relative; z-index: 1; }
+#p-results .pr.gliding { background: transparent; }
+.pr-pill { position: absolute; z-index: 0; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }

@@ -181,7 +181,12 @@
       // Two clicks: the first arms it.
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again to clear'; setTimeout(() => { if (b.classList.contains('armed')) render(); }, 4000); return; }
       if (tab === 'searches') { D.searches = []; send({ all: 'searches' }); } else { D.sites = []; send({ all: 'sites' }); }
-      engine = ''; render();
+      engine = '';
+      // Clearing it all: the rows on screen sweep away one after another, then the list empties.
+      const rows = [...document.querySelectorAll('#list .row')].filter(r => r.getBoundingClientRect().top < innerHeight).slice(0, 14);
+      if (D.motion === false || !rows.length) { render(); return; }
+      rows.forEach((r, n) => r.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(40px)' }], { duration: 200, delay: n * 25, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }));
+      setTimeout(render, 200 + (rows.length - 1) * 25);
     }
   });
   $('#q').addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); limit = 300; render(); });

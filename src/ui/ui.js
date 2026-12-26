@@ -148,7 +148,9 @@ function render() {
   const updReady = !!(S.update && S.update.status === 'ready');
   const updComing = !!(S.update && S.update.status === 'downloading');
   if (document.body.classList.contains('upd-ready') !== updReady) document.body.classList.toggle('upd-ready', updReady);
+  const pillWas = $('#upd-pill').hidden;
   $('#upd-dot').hidden = !(updReady || updComing); $('#upd-pill').hidden = !updReady;
+  if (pillWas && updReady && motionOK()) $('#upd-pill').animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .5 }, { transform: 'none', opacity: 1, boxShadow: '0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent)', offset: .6 }, { transform: 'none', boxShadow: '0 0 0 10px transparent' }], { duration: 1100, easing: 'cubic-bezier(.3,1.3,.5,1)' });   // a new version is ready: the pill pops in and sends out one ring
   const updTip = updReady ? `Drift ${S.update.version} is ready · click to restart and update` : '';
   if ($('#upd-pill').title !== updTip) $('#upd-pill').title = updTip;
   const gearTip = updReady ? `Settings · Drift ${S.update.version} is ready to install`
@@ -1087,8 +1089,10 @@ $('#p-input').addEventListener('keydown', (e) => {
   }
 });
 function highlight() {
+  const old = document.querySelector('.pr.sel');
   document.querySelectorAll('.pr').forEach(el => el.classList.toggle('sel', Number(el.dataset.i) === paletteSel));
   const sel = document.querySelector('.pr.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' });
+  if (old && sel && old !== sel) glideSel(old, sel);
   warm(paletteItems[paletteSel]);
 }
 // Open a connection to where the highlighted suggestion or hovered bookmark leads, so the page
@@ -1315,7 +1319,8 @@ function filterSettings() {
         let n = 0; for (const k of el.children) { k.hidden = !(titleHit || hit(k)); if (!k.hidden) n++; }
         el.hidden = n === 0; if (n) any = true; continue;
       }
-      el.hidden = !(titleHit || hit(el)); if (!el.hidden) any = true;
+      const was = el.hidden; el.hidden = !(titleHit || hit(el)); if (!el.hidden) any = true;
+      if (was && !el.hidden && motionOK()) el.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });   // rows that match your search ease back in
     }
     g.hidden = !any;
   }
@@ -1538,7 +1543,7 @@ function applyHiddenActions() {
   const root = $('#actions').shadowRoot;
   if (root) {
     const hidden = new Set(EXT.filter(e => e.hidden || e.builtin).map(e => e.id));
-    root.querySelectorAll('.action').forEach(b => { b.style.display = hidden.has(b.id) ? 'none' : ''; });
+    root.querySelectorAll('.action').forEach(b => { const was = b.style.display === 'none', now = hidden.has(b.id); b.style.display = now ? 'none' : ''; if (was && !now) dropExtension(b); });
   }
   const all = $('#actions-all').shadowRoot;
   if (all) {
@@ -1602,7 +1607,12 @@ function renderExtMenu() {
       <button class="em-pin ${e.hidden ? '' : 'on'}" data-pin title="${e.hidden ? 'Pin to toolbar' : 'Unpin from toolbar'}">${icon('pin', 15)}</button></div>`;
   }).join('');
   $('#em-empty').hidden = btns.length > 0;
+  if (pinPick && Date.now() - pinPick.at < 2000 && motionOK()) {   // the pin you just pressed pops (and tilts in when pinning)
+    const b = document.querySelector(`#em-rows [data-ext="${CSS.escape(pinPick.id)}"] [data-pin]`), on = b && b.classList.contains('on');
+    if (b && on !== pinPick.was) { pinPick = null; const sv = b.querySelector('svg'); if (sv) sv.animate(on ? [{ transform: 'rotate(-45deg) scale(.5)', opacity: .3 }, { transform: 'rotate(8deg) scale(1.2)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }] : FLIPS.down, { duration: 440, easing: on ? 'cubic-bezier(.3,1.3,.5,1)' : 'ease-out' }); }
+  }
 }
+let pinPick = null;
 function openExtMenu() {
   const r = $('#ext-menu-btn').getBoundingClientRect();
   const m = $('#extmenu');
@@ -1622,7 +1632,7 @@ $('#em-manage').addEventListener('click', () => { closeExtMenu(); if (panel !== 
 $('#em-rows').addEventListener('click', (e) => {
   const row = e.target.closest('[data-ext]'); if (!row) return;
   const id = row.dataset.ext;
-  if (e.target.closest('[data-pin]')) { const x = EXT.find(z => z.id === id); send('ext-visible', id, !x || x.hidden); return; }
+  if (e.target.closest('[data-pin]')) { const x = EXT.find(z => z.id === id); pinPick = { id, was: !!e.target.closest('[data-pin]').classList.contains('on'), at: Date.now() }; send('ext-visible', id, !x || x.hidden); return; }
   const btn = extMenuButtons().find(b => b.id === id);
   if (btn) { btn.click(); setTimeout(() => closeExtMenu(true), 50); }
 });
@@ -1901,7 +1911,7 @@ $('#modal').addEventListener('click', (e) => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   if (b.dataset.m === 'cancel') closeModal();
   if (b.dataset.m === 'delete' && b.dataset.bm) { send('bm-delete', b.dataset.bm); closeModal(); }
-  if (b.dataset.m === 'delete' && b.dataset.pw) { closeModal(); send('pw-delete', b.dataset.pw); }
+  if (b.dataset.m === 'delete' && b.dataset.pw) { const id = b.dataset.pw; closeModal(); slideAway([document.querySelector(`#passwords-body [data-pw="${CSS.escape(id)}"]`)], () => send('pw-delete', id)); }
 });
 $('#modal-wrap').addEventListener('mousedown', (e) => { if (e.target.id === 'modal-wrap') closeModal(); });
 $('#modal').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeModal(); } });
@@ -1967,7 +1977,7 @@ $('#passwords-body').addEventListener('click', async (e) => {
   }
   if (a === 'open') send('navigate', p.url, true);
   if (a === 'edit') editPassword(p);
-  if (a === 'delete') send('pw-delete', id);
+  if (a === 'delete') slideAway([row], () => send('pw-delete', id));
 });
 function editPassword(p) {
   openModal(`
@@ -3046,3 +3056,21 @@ function pickPop() {
   swPick = null;
   b.animate([{ transform: 'scale(.8)', boxShadow: '0 0 0 0 color-mix(in srgb, currentColor 60%, transparent)' }, { transform: 'scale(1.12)', offset: .5 }, { transform: 'none', boxShadow: '0 0 0 8px transparent' }], { duration: 460, easing: 'cubic-bezier(.3,1.3,.5,1)' });
 }
+
+// ---------------------------------------------------------------------------
+// 1.42, second batch.
+// The command bar: moving through results with the arrow keys glides the highlight from row to row.
+function glideSel(old, sel) {
+  if (!motionOK()) return;
+  const box = $('#p-results'); if (!box || !box.contains(sel)) return;
+  const pill = document.createElement('div'); pill.className = 'pr-pill';
+  Object.assign(pill.style, { left: sel.offsetLeft + 'px', top: sel.offsetTop + 'px', width: sel.offsetWidth + 'px', height: sel.offsetHeight + 'px' });
+  box.prepend(pill); sel.classList.add('gliding');
+  pill.animate([{ transform: `translateY(${old.offsetTop - sel.offsetTop}px)` }, { transform: 'none' }], { duration: 150, easing: 'cubic-bezier(.3,1.1,.4,1)' })
+    .finished.finally(() => { pill.remove(); sel.classList.remove('gliding'); });
+}
+// The new tab button: the plus gives a quarter turn when you press it.
+$('#btn-newtab').addEventListener('click', () => {
+  const sv = motionOK() && $('#btn-newtab svg');
+  if (sv) sv.animate([{ transform: 'none' }, { transform: 'rotate(90deg) scale(1.15)', offset: .6 }, { transform: 'rotate(90deg)' }], { duration: 300, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+}, true);

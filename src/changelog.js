@@ -11,6 +11,12 @@ module.exports = [
     ['new', 'Reader view: the title rises in, then the article.'],
     ['new', 'Open on your phone: the QR code opens out from its centre.'],
     ['new', 'Picking a colour or a wallpaper in Settings pops the one you chose, with a ring around it. A new workspace pops into the workspace bar.'],
+    ['new', 'The address bar\'s list of results: moving through it with the arrow keys glides the highlight from row to row.'],
+    ['new', 'A new version ready to install: the Update pill pops in and sends out one ring. The new tab button\'s plus gives a quarter turn when you press it.'],
+    ['new', 'Pinning an extension from the puzzle menu tilts its pin in and drops its button into the toolbar; unpinning droops the pin.'],
+    ['new', 'Deleting a saved password slides its row away. Clear in History sweeps the rows off one after another.'],
+    ['new', 'Searching Settings: rows that match ease back in as you type.'],
+    ['new', 'New tab page: the ads-and-trackers-blocked count counts up to its number.'],
     ['changed', 'Like the others, these follow Settings → Look → Animations.'],
   ] },
   { version: '1.41.0', date: '2026-12-25', items: [

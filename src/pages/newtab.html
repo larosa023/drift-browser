@@ -201,6 +201,11 @@
   });
   if (D.private) document.getElementById('stat').textContent = 'Private window · no history is kept, and cookies and site data are wiped when you close it';
   else if (D.blocked) document.getElementById('stat').innerHTML = `<b>${D.blocked.toLocaleString()}</b> ads and trackers blocked since Drift opened`;
+  // The blocked count counts up to its number as the page arrives.
+  if (!D.private && D.blocked > 1 && D.motion !== false) {
+    const b = document.querySelector('#stat b'), end = D.blocked, t0 = performance.now() + 450;
+    if (b) { b.textContent = '0'; const step = (now) => { const k = Math.min(1, Math.max(0, (now - t0) / 900)), e = 1 - Math.pow(1 - k, 3); b.textContent = Math.round(end * e).toLocaleString(); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+  }
 </script>
 </body>
 </html>
