@@ -2,6 +2,11 @@
 
 A lightweight Chromium browser with Zen-style vertical tabs and Brave-style shields.
 
+<p align="center">
+  <img src="docs/preview.gif" alt="Drift in action: the new tab page, opening sites from the command bar, reader view, Essentials, dragging a tab into split view, and switching wallpapers" width="100%">
+</p>
+<p align="center"><sub>New tab, command bar, reader view, split view and wallpapers. The sites shown are local demo pages. <a href="docs/preview.mp4">Watch the MP4</a></sub></p>
+
 ## Install (Windows)
 
 Download **Drift-Setup-x.y.z.exe** from [Releases](https://github.com/larosa023/drift-browser/releases/latest) and run it. Windows SmartScreen will warn the first time because the app isn't code-signed: click **More info → Run anyway**.
