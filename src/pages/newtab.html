@@ -70,7 +70,7 @@
      cascade (clock, the tide line drawing itself, date, search, sites); the clock rolls each minute. */
   /* The whole drawing moves (one wave per 20% of its width), so the GPU does it without repainting. */
   .swell { right: auto; width: 125%; }
-  body.motion .swell { animation: drift 40s linear infinite; will-change: transform; }
+  body.motion .swell { animation: drift 40s steps(1200) infinite; will-change: transform; }
   @keyframes drift { to { transform: translateX(-20%); } }
   @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
   body.motion.arrive .clock { animation: rise .5s cubic-bezier(.2,.8,.3,1) both; }

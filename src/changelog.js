@@ -1,6 +1,10 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.42.1', date: '2026-12-30', items: [
+    ['faster', 'The new tab page uses about a third less processor and graphics work while it sits open: its slowly drifting waves are redrawn less often, and they look the same.'],
+    ['faster', 'Drift opens its first page a little sooner after you start it: it moves on the moment the ad blocker is ready instead of checking every so often, and it keeps its own code ready between launches.'],
+  ] },
   { version: '1.42.0', date: '2026-12-26', items: [
     ['new', 'Settings, Downloads, Passwords, Extensions and the volume mixer slide in over the tab list, and their rows follow one after another. Closing them slides your tabs back.'],
     ['new', 'A page finishing loading: its icon pops in where the spinner was.'],

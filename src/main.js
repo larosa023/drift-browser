@@ -3190,14 +3190,25 @@ function unloadHintsExt() {
   try { extApi().removeExtension(hintsId); } catch {}
   hintsId = null;
 }
-// Resolves once an extension's background page has loaded (or after `ms`).
+// Resolves once an extension's background page has loaded (or after `ms`). It waits on the
+// page's own load event (checking every 25 ms held the first page back by up to 25 ms).
 async function bgReady(id, ms = 1500) {
-  const prefix = `chrome-extension://${id}/`;
-  for (let t = 0; t < ms; t += 25) {
-    const bg = webContents.getAllWebContents().find(w => w.getType() === 'backgroundPage' && w.getURL().startsWith(prefix));
-    if (bg && !bg.isLoading()) return;
-    await new Promise(r => setTimeout(r, 25));
-  }
+  const prefix = `chrome-extension://${id}/`, end = Date.now() + ms;
+  const find = () => webContents.getAllWebContents().find(w => w.getType() === 'backgroundPage' && w.getURL().startsWith(prefix));
+  let bg = find();
+  while (!bg && Date.now() < end) { await new Promise(r => setTimeout(r, 5)); bg = find(); }
+  if (!bg || bg.isDestroyed() || !bg.isLoading()) return;
+  await new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      if (!bg.isDestroyed()) { bg.removeListener('did-finish-load', done); bg.removeListener('did-fail-load', failed); }
+      bg.removeListener('destroyed', done);
+      resolve();
+    };
+    const failed = (_e, _code, _desc, _url, isMain) => { if (isMain) done(); };
+    const timer = setTimeout(done, Math.max(0, end - Date.now()));
+    bg.on('did-finish-load', done); bg.on('did-fail-load', failed); bg.on('destroyed', done);
+  });
 }
 
 // Report the claimed Chrome version through Chromium's own user-agent override (the one
@@ -3278,7 +3289,7 @@ async function uboFilterReady(id, ms = 1200) {
   while (Date.now() - t0 < ms) {
     const bg = webContents.getAllWebContents().find(w => w.getType() === 'backgroundPage' && w.getURL().startsWith(prefix));
     if (bg) { try { if (await bg.executeJavaScript('!!(self.µBlock && self.µBlock.readyToFilter)')) { PERF(`uBO filtering after ${Date.now() - t0}ms`); return; } } catch {} }
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 4));   // each check is a quick round trip; the first page waits on this
   }
 }
 async function loadUbo() {
@@ -3286,9 +3297,9 @@ async function loadUbo() {
   try {
     let dir; try { dir = await ensureUboDir(); } catch (e) { console.error('[shields] unpacking uBlock Origin failed:', e.message); dir = uboPath(); }
     const ext = await extApi().loadExtension(dir, { allowFileAccess: true });
-    uboId = ext.id;
+    uboId = ext.id; PERF('uBO extension loaded');
     unloadHintsExt();   // uBO's background page carries the hints helper
-    await bgReady(ext.id);
+    await bgReady(ext.id); PERF('uBO background page loaded');
     await uboFilterReady(ext.id);
     console.log('[shields] uBlock Origin', ext.version, 'loaded');
   } catch (e) { console.error('[shields] could not load uBlock Origin:', e.message); }
