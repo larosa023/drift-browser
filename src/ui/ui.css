@@ -1146,3 +1146,12 @@ body.no-motion .dl.prog .bar i { animation: none; }
 #p-results .pr { position: relative; z-index: 1; }
 #p-results .pr.gliding { background: transparent; }
 .pr-pill { position: absolute; z-index: 0; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+
+/* 1.43: casting rings while connecting; the Save password and permission cards drop in under the toolbar */
+#tb-cast { position: relative; }
+#tb-cast.connecting::before, #tb-cast.connecting::after { content: ""; position: absolute; inset: 2px; border-radius: 8px; border: 2px solid var(--accent); opacity: 0; animation: castring 1.2s ease-out infinite; pointer-events: none; }
+#tb-cast.connecting::after { animation-delay: .4s; }
+@keyframes castring { 0% { transform: scale(.8); opacity: .8; } 100% { transform: scale(1.7); opacity: 0; } }
+#ask-wrap.card #ask { animation: askdrop .42s cubic-bezier(.2,.9,.3,1.1); }
+@keyframes askdrop { 0% { opacity: 0; transform: translateY(-14px) scale(.96); } 60% { opacity: 1; transform: translateY(2px) scale(1.01); } 100% { opacity: 1; transform: none; } }
+body.no-motion #tb-cast.connecting::before, body.no-motion #tb-cast.connecting::after { animation: none; display: none; }

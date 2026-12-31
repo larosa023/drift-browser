@@ -4399,7 +4399,7 @@ async function translatePage(tab) {
   if (m.offline) return uiToast("Ollama isn't running. Start it, then try again", 'sparkle', 6000);
   if (m.none) return uiToast('Ollama has no models yet. Pull one first (e.g. "ollama pull qwen3")', 'sparkle', 7000);
   let items;
-  try { items = await wc.executeJavaScriptInIsolatedWorld(1998, [{ code: trCode.collect({ lang: lang.replace(/[<>&"]/g, ''), accent: accentColor() }) }]); } catch { return; }
+  try { items = await wc.executeJavaScriptInIsolatedWorld(1998, [{ code: trCode.collect({ lang: lang.replace(/[<>&"]/g, ''), accent: accentColor(), motion: settings.motion !== false }) }]); } catch { return; }
   if (!Array.isArray(items) || !items.length) return uiToast('No text to translate on this page');
   trRunning.add(wc.id);
   const run = (code) => wc.isDestroyed() ? Promise.resolve(false) : wc.executeJavaScriptInIsolatedWorld(1998, [{ code }]).catch(() => false);
@@ -4458,6 +4458,7 @@ async function takeScreenshot(tab, whole) {
     }
   } catch (e) { console.error('[screenshot]', e.message); }
   if (!img || img.isEmpty()) return uiToast("Couldn't take a screenshot of this page", 'camera', 4000);
+  if (settings.motion !== false) flashShot(wc, img);
   try { await clipboard.writeImage(img); } catch {}
   const d = new Date(), pad = (n) => String(n).padStart(2, '0');
   const name = `${(hostOf(tab.url) || 'Drift').replace(/[^\w.-]/g, '_')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.png`;
@@ -4472,6 +4473,30 @@ async function takeScreenshot(tab, whole) {
   const key = 's' + Date.now(); if (saved) shots.set(key, saved);
   while (shots.size > 20) shots.delete(shots.keys().next().value);
   if (ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: `Screenshot copied${saved ? ' and saved to Pictures' : ''}${cut ? ' (first 15,000 pixels of the page)' : ''}`, icon: 'camera', ms: 4500, action: saved ? { shot: key } : null });
+}
+// After a screenshot is taken: a quick white flash over the page, then the shot shrinks into the
+// bottom-right corner and slides away, so you can see it worked. Drawn in Drift's own script
+// world and removed straight after; if the page's rules block the picture, only the flash shows.
+function flashShot(wc, img) {
+  let src = '';
+  try { const sz = img.getSize(); src = img.resize({ width: Math.min(640, sz.width) }).toDataURL(); } catch {}
+  const code = `(() => {
+    const src = ${JSON.stringify(src)};
+    const host = document.createElement('drift-shot');
+    host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<style>.f{position:fixed;inset:0;background:#fff;opacity:0}.t{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.45),0 0 0 4px #fff;opacity:0;transform-origin:100% 100%}</style><div class="f"></div>';
+    document.documentElement.appendChild(host);
+    const end = () => host.remove();
+    setTimeout(end, 2600);
+    root.querySelector('.f').animate([{ opacity: 0 }, { opacity: .8, offset: .15 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
+    if (!src) { setTimeout(end, 420); return; }
+    const t = new Image(); t.className = 't';
+    t.onload = () => { root.appendChild(t); t.animate([{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'translate(-24px,-24px) scale(.22)', offset: .3 }, { opacity: 1, transform: 'translate(-24px,-24px) scale(.22)', offset: .82 }, { opacity: 0, transform: 'translate(40px,-24px) scale(.22)' }], { duration: 1900, easing: 'cubic-bezier(.3,.8,.3,1)' }).finished.then(end, end); };
+    t.onerror = () => setTimeout(end, 420);
+    t.src = src;
+  })()`;
+  try { wc.executeJavaScriptInIsolatedWorld(1997, [{ code }]).catch(() => {}); } catch {}
 }
 function showQr(tab) {
   if (!tab || !/^https?:/i.test(tab.url) || !ui || ui.webContents.isDestroyed()) return;
@@ -5348,6 +5373,7 @@ function openFiles(paths) {
 function setupPageIPC() {
   // A link the user is about to click (page-preload.js): connect to its site early.
   // Pop-up blocker: what a click or key press in the page landed on (see popupVerdict).
+  ipcMain.on('drift-motion', (e) => { e.returnValue = settings.motion !== false; });   // pages ask before a small animation (picture in picture)
   ipcMain.on('drift-act', (e, interactive, link) => {
     if (e.senderFrame !== e.sender.mainFrame || ctxOfUi(e.sender)) return;
     e.sender.__pre = { t: Date.now(), interactive: !!interactive, link: typeof link === 'string' && /^https?:/i.test(link) ? link.slice(0, 2048) : '' };

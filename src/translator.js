@@ -52,12 +52,36 @@ function trCollect(opts) {
   const st = { nodes, orig, host, stopped: false, showing: 'translated', total: nodes.length, done: 0 };
   const withSpace = (o, t) => (o.match(/^\s*/)[0]) + t.trim() + (o.match(/\s*$/)[0]);
   st.restore = () => { nodes.forEach((n, i) => { if (n.nodeValue !== orig[i]) n.nodeValue = orig[i]; }); };
+  // Each batch that lands: a soft band of light moves down over the part of the screen that just
+  // changed language, and those lines fade up. Only what's on screen, and only one band at a time.
+  let sweeping = false;
+  const sweep = (idx) => {
+    if (sweeping || document.hidden) return;
+    let top = Infinity, bottom = -Infinity; const els = new Set();
+    for (const i of idx) {
+      const el = nodes[i] && nodes[i].parentElement; if (!el || els.has(el)) continue;
+      const r = el.getBoundingClientRect(); if (!r.height || r.bottom < 0 || r.top > innerHeight) continue;
+      els.add(el); top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom);
+      if (els.size >= 40) break;
+    }
+    if (!els.size) return;
+    sweeping = true;
+    const band = document.createElement('drift-sweep');
+    band.style.cssText = `all:initial;position:fixed;left:0;right:0;top:${Math.max(0, top - 40)}px;height:60px;z-index:2147483646;pointer-events:none;background:linear-gradient(180deg,transparent,${(opts.accent || '#ff6a3d')}33,transparent);`;
+    document.documentElement.appendChild(band);
+    const dist = Math.max(40, Math.min(innerHeight, bottom) - Math.max(0, top - 40));
+    band.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(${dist}px)`, opacity: 1, offset: .85 }, { transform: `translateY(${dist}px)`, opacity: 0 }], { duration: Math.min(900, 300 + dist), easing: 'cubic-bezier(.4,0,.4,1)' })
+      .finished.finally(() => { band.remove(); sweeping = false; });
+    setTimeout(() => { band.remove(); sweeping = false; }, 1200);
+    els.forEach((el) => { try { el.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 300, delay: Math.round((el.getBoundingClientRect().top - top) / Math.max(1, dist) * 500) }); } catch {} });
+  };
   st.apply = (map) => {
     for (const [k, v] of Object.entries(map)) {
       const i = +k; if (!nodes[i] || typeof v !== 'string' || !v.trim()) continue;
       tr.set(i, withSpace(orig[i], v));
       if (st.showing === 'translated' && nodes[i].isConnected) nodes[i].nodeValue = tr.get(i);
     }
+    if (opts.motion) sweep(Object.keys(map).map(Number));
     st.done = Math.min(st.total, st.done + Object.keys(map).length);
     fill.style.width = Math.round(100 * st.done / Math.max(1, st.total)) + '%';
   };

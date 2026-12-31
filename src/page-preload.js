@@ -444,3 +444,23 @@ if (IS_WEB_PAGE && location.protocol === 'https:' && window === window.top && /(
     if (isX) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', xFollowing, { once: true }); else xFollowing(); }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Picture in picture: as a video pops out, a frame the size of the video shrinks toward the
+// bottom-right corner, where the floating window opens. Only an outline over the page for a
+// moment: the video itself is never touched. Off with Settings → Look → Animations.
+if (IS_WEB_PAGE) {
+  document.addEventListener('enterpictureinpicture', (e) => {
+    const v = e.target; if (!v || !v.getBoundingClientRect) return;
+    let ok = true; try { ok = ipcRenderer.sendSync('drift-motion') !== false; } catch {}
+    if (!ok) return;
+    const r = v.getBoundingClientRect(); if (r.width < 40 || r.height < 30) return;
+    const g = document.createElement('drift-pip');
+    g.style.cssText = `all:initial;position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:2147483647;pointer-events:none;border-radius:12px;background:rgba(10,10,14,.35);box-shadow:0 0 0 2px rgba(255,255,255,.85),0 12px 34px rgba(0,0,0,.45);transform-origin:0 0;`;
+    document.documentElement.appendChild(g);
+    const s = Math.min(1, 320 / r.width), dx = innerWidth - 24 - r.width * s - r.left, dy = innerHeight - 24 - r.height * s - r.top;
+    g.animate([{ transform: 'none', opacity: 1, borderRadius: '12px' }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 1, borderRadius: '24px', offset: .8 }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0, borderRadius: '24px' }],
+      { duration: 560, easing: 'cubic-bezier(.3,.9,.3,1)' }).finished.then(() => g.remove(), () => g.remove());
+    setTimeout(() => g.remove(), 900);   // (and gone even if the tab is hidden and the animation never runs)
+  }, true);
+}

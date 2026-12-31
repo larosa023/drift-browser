@@ -2481,6 +2481,10 @@ function castButton() {
   b.hidden = !s && $('#castpop-wrap').hidden;
   b.classList.toggle('on', !!s && s.state !== 'error');
   b.title = s ? (s.state === 'error' ? 'Casting failed' : `Casting to ${s.dev}`) : 'Cast to TV';
+  // Connecting: rings ripple out from the button. Once the TV picks it up, the icon pops and stays lit.
+  const conn = !!s && s.state === 'connecting', was = b.classList.contains('connecting');
+  b.classList.toggle('connecting', conn && motionOK());
+  if (was && !conn && s && s.state !== 'error' && motionOK()) { const sv = b.querySelector('svg'); if (sv) sv.animate([{ transform: 'scale(.6)' }, { transform: 'scale(1.2)', offset: .6 }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' }); }
 }
 window.drift.on('cast', (c) => { castS = c || { devices: [], s: null }; castButton(); if (!$('#castpop-wrap').hidden && !castDrag) renderCast(); });
 window.drift.on('cast-open', () => openCastPop());
@@ -3007,9 +3011,16 @@ function slidePanel() {
 }
 // A page finishing loading: its icon pops in where the spinner was. Muting a tab: the speaker
 // gives a little shake; unmuting it, the bars spring back.
-const tabWas = new Map();
+const tabWas = new Map(), closedRecent = new Map();
 function tabPops() {
-  const now = new Map(S.tabs.map(t => [t.id, { load: !!t.loading && !t.asleep, mute: !!t.muted }]));
+  const now = new Map(S.tabs.map(t => [t.id, { load: !!t.loading && !t.asleep, mute: !!t.muted, url: t.url }]));
+  // A reopened tab (Ctrl+Shift+T): it comes back with a new id but a recently closed address.
+  const back = [];
+  if (tabWas.size) {
+    for (const [id, w] of tabWas) if (!now.has(id) && w.url) closedRecent.set(w.url, Date.now());
+    for (const [id, n] of now) if (!tabWas.has(id) && n.url && Date.now() - (closedRecent.get(n.url) || 0) < 10 * 60e3) { back.push(id); closedRecent.delete(n.url); }
+    if (closedRecent.size > 40) closedRecent.delete(closedRecent.keys().next().value);
+  }
   const popped = [], muted = [];
   for (const [id, n] of now) { const w = tabWas.get(id); if (!w) continue; if (w.load && !n.load) popped.push(id); if (w.mute !== n.mute) muted.push([id, n.mute]); }
   tabWas.clear(); for (const [k, v] of now) tabWas.set(k, v);
@@ -3018,6 +3029,10 @@ function tabPops() {
   if (popped.length <= 3) for (const id of popped) {
     const r = row(id), f = r && r.querySelector('.fav img, img.fav, .fav, img, .letter');
     if (f && f.offsetParent) f.animate([{ transform: 'scale(.4)', opacity: .3 }, { transform: 'scale(1.18)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  }
+  if (back.length === 1) {   // the tab slides back into its old spot (the tabs below already glide down to make room)
+    const r = row(back[0]);
+    if (r && r.offsetParent) { r.getAnimations().forEach(a => a.cancel()); r.animate([{ opacity: 0, transform: 'translateX(-40px) scale(.96)' }, { opacity: 1, transform: 'translateX(3px)', offset: .7 }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 40, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }); }
   }
   for (const [id, m] of muted) {
     const r = row(id), b = r && r.querySelector('.audio'), a = b && b.firstElementChild;

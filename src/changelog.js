@@ -1,6 +1,15 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.43.0', date: '2026-12-31', items: [
+    ['new', 'Screenshots (Ctrl+Shift+S): a quick white flash, then the shot shrinks into the bottom-right corner and slides away, so you can see it worked.'],
+    ['new', 'Reopening a closed tab (Ctrl+Shift+T) slides it back into its old spot while the tabs below make room.'],
+    ['new', 'Cast to TV: rings ripple out from the cast button while Drift connects, then the icon pops and stays lit once the TV picks it up.'],
+    ['new', 'Picture in picture: as a video pops out, a frame the size of the video shrinks toward the corner where its little window opens. The video itself isn\'t touched.'],
+    ['new', 'The Save password and permission cards drop in under the toolbar with a soft spring.'],
+    ['new', 'Translate page: a soft band of light moves down over each part as it changes language.'],
+    ['changed', 'Like the others, these follow Settings → Look → Animations.'],
+  ] },
   { version: '1.42.1', date: '2026-12-30', items: [
     ['faster', 'The new tab page uses about a third less processor and graphics work while it sits open: its slowly drifting waves are redrawn less often, and they look the same.'],
     ['faster', 'Drift opens its first page a little sooner after you start it: it moves on the moment the ad blocker is ready instead of checking every so often, and it keeps its own code ready between launches.'],
