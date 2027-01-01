@@ -1242,9 +1242,9 @@ function renderSettings() {
       <div class="row"><span class="lbl">Export passwords<small>Saves an unencrypted .csv</small></span><button class="mini" id="pw-export">Export</button></div>
     </div>
     <div class="group"><h4>Saved forms</h4>
-      <div class="row"><span class="lbl">Saved info<small>${S.formsCount || 0} saved · your name, email, phone and address${S.passwordsEncrypted ? ', encrypted with your Windows account' : ''}. No card details</small></span><button class="mini" id="af-manage">Manage</button></div>
-      <div class="row"><span class="lbl">Offer to fill forms<small>Click into a name, email or address box to pick what to fill in</small></span>${sw('offerForms', s.offerForms)}</div>
-      <div class="row"><span class="lbl">Offer to save new addresses<small>After you send a form with an address Drift doesn't have yet. Never in private windows</small></span>${sw('offerSaveForms', s.offerSaveForms)}</div>
+      <div class="row"><span class="lbl">Saved info<small>${S.formsCount || 0} saved · name, email, phone, address${S.passwordsEncrypted ? ' · encrypted with your Windows account' : ''}</small></span><button class="mini" id="af-manage">Manage</button></div>
+      <div class="row"><span class="lbl">Offer to fill forms<small>Pick your info when you click into a form. Never card details</small></span>${sw('offerForms', s.offerForms)}</div>
+      <div class="row"><span class="lbl">Offer to save new addresses<small>After you send one. Never in private windows</small></span>${sw('offerSaveForms', s.offerSaveForms)}</div>
     </div>
     <div class="group"><h4>Bookmarks</h4>
       <div class="row" style="display:block"><span class="lbl">Import from a browser on this PC</span>
@@ -2015,7 +2015,7 @@ function renderForms(fromData) {
   const key = JSON.stringify([openAf, AF.map(f => f.id + f.updated)]);
   if (!fromData && body.dataset.key === key) return;
   body.dataset.key = key;
-  body.innerHTML = !AF.length ? `<div class="empty">${icon('form', 22)}<br>No saved info yet.<br>Add your name, email, phone and address,<br>and Drift fills them in on forms for you.<br><button class="link" id="af-add-empty">Add your info</button></div>`
+  body.innerHTML = !AF.length ? `<div class="empty">${icon('form', 22)}<br>No saved info yet.<br>Save your name, email and address,<br>and Drift fills in forms for you.<br><button class="link" id="af-add-empty">Add your info</button></div>`
     : AF.map(f => `
     <div class="pw ${openAf === f.id ? 'open' : ''}" data-af="${esc(f.id)}">
       <div class="pw-row" data-act="toggle">
@@ -2048,7 +2048,7 @@ $('#forms-body').addEventListener('click', async (e) => {
 });
 function editForm(f) {
   const v = (k) => esc(f ? f[k] || '' : '');
-  const inp = (k, l, extra = '') => `<label class="${['name', 'email', 'street', 'line2', 'org'].includes(k) ? 'wide' : ''}">${l}<input name="${k}" value="${v(k)}" spellcheck="false" ${extra}></label>`;
+  const inp = (k, l, extra = '') => `<label class="${['name', 'email', 'street', 'line2'].includes(k) ? 'wide' : ''}">${l}<input name="${k}" value="${v(k)}" spellcheck="false" ${extra}></label>`;
   openModal(`
     <h3>${f ? 'Edit saved info' : 'Add your info'}</h3>
     <div class="af-grid">
