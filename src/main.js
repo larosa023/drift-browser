@@ -20,6 +20,7 @@ const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
 const { Bookmarks, chromiumProfiles, fromChromiumJSON, fromNetscapeHTML, toNetscapeHTML } = require('./bookmarks');
 const { Passwords } = require('./passwords');
+const { Autofill } = require('./autofill');
 const WALLPAPERS = require('./wallpapers');
 const isle = require('./isle');
 const { FILE_TYPES, BOOST_ARG, launchTargets, launchRequestFor } = require('./launch.js');
@@ -69,6 +70,8 @@ const DEFAULT_SETTINGS = {
   forceDark: false,          // darken every site (Chromium's auto dark mode, like Opera)
   forceDarkOff: [],          // hostnames excluded from force dark
   offerPasswords: true,
+  offerForms: true,          // offer saved name, email, phone and address on web forms
+  offerSaveForms: true,      // after you send a form with a new address, offer to save it
   zoomLevels: {},            // { host: zoom factor } for sites you zoomed
   zaps: {},                  // { host: [CSS selectors] } parts of sites you chose to hide (element zapper)
   tweaks: {},                // site tweaks you switched from their default ({ 'yt.shorts': false, … }; see tweaks.js)
@@ -424,6 +427,7 @@ let splits = [];          // split view pairs: { a: tabId, b: tabId, ratio, dir:
 let essentials = [];       // [{ id, url, title, favicon }]: Essentials, shared by every window
 let bookmarks = null;      // Bookmarks store
 let passwords = null;      // Passwords store
+let autofill = null;       // saved forms (name, email, phone, address)
 const downloads = [];
 const wcToTab = new Map();
 
@@ -583,6 +587,7 @@ function pushOne() {
       private: !!(cur && cur.private),
       side: sideState(),
       passwordCount: passwords ? passwords.entries.length : 0,
+      formsCount: autofill ? autofill.entries.length : 0,
       update: updateState,
       wallpaperCss: wallpaperCss(),
       themeInfo: themeInfo(),
@@ -1170,10 +1175,12 @@ function wireTab(tab, wc) {
     if (/^https?:/.test(url)) applySiteZoom(wc, url);
     if (wantsDark(url) !== !!tab.dark && !isInternal(url)) setImmediate(() => { if (useTab(tab)) rebuildView(tab); });
     if (pendingLogin && pendingLogin.wcId === wc.id) offerSavePassword();
+    if (pendingForm && pendingForm.wcId === wc.id) offerSaveForm();
   });
   wc.on('did-navigate-in-page', (_e, url, isMain) => {
     if (isMain) { tab.url = url; addHistory(url, wc.getTitle()); upd(); }
     if (isMain && pendingLogin && pendingLogin.wcId === wc.id) offerSavePassword();
+    if (isMain && pendingForm && pendingForm.wcId === wc.id) offerSaveForm();
   });
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return; // -3 = aborted (normal)
@@ -5044,6 +5051,35 @@ async function importPasswords() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Saved forms (autofill.js): name, email, phone and address, offered on web forms.
+// ---------------------------------------------------------------------------
+let pendingForm = null;      // { wcId, url, fields, timer }
+const listForms = () => autofill.sorted().map(e => ({ ...e }));
+const sendForms = () => { sendAll('forms', listForms()); push(); };
+
+async function offerSaveForm() {
+  const p = pendingForm; pendingForm = null;
+  if (!p) return;
+  clearTimeout(p.timer);
+  if (!settings.offerSaveForms || !autofill) return;
+  const same = autofill.match(p.fields);
+  const adds = same ? autofill.additions(same, p.fields) : null;
+  if (same && !Object.keys(adds).length) return;        // already saved
+  const from = wcToTab.get(p.wcId); if (from) useTab(from);
+  const f = p.fields;
+  const who = f.name || [f.given, f.family].filter(Boolean).join(' ') || f.email || '';
+  const where = [f.street, f.city, [f.state, f.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const r = await askBox(win, {
+    kind: 'card', icon: 'form', type: 'question', title: 'Save address',
+    message: same ? 'Add the new details to your saved info?' : 'Save this address in Drift?',
+    detail: [who, where].filter(Boolean).join('\n') + '\n\nDrift can then fill it in on forms for you. You can change or delete it in Settings → Saved forms.',
+    buttons: [same ? 'Update' : 'Save', 'Not now', 'Stop asking'], defaultId: 0, cancelId: 1,
+  });
+  if (r.response === 0) { if (same) autofill.update(same.id, { ...same, ...adds }); else autofill.add(f); sendForms(); }
+  if (r.response === 2) setSetting('offerSaveForms', false);
+}
+
 async function exportPasswords() {
   const ok = await askBox(win, { type: 'warning', buttons: ['Export', 'Cancel'], defaultId: 1, cancelId: 1,
     message: 'Export passwords?', detail: 'The exported file is NOT encrypted. Anyone who can open it can read all your passwords.' });
@@ -5426,6 +5462,35 @@ function setupPageIPC() {
     pendingLogin = { wcId: e.sender.id, url, username: String(data.username || '').slice(0, 500), password: String(data.password).slice(0, 2000) };
     // Ask after the page moves on (successful login); single-page sites get a short grace period.
     pendingLogin.timer = setTimeout(offerSavePassword, 5000);
+  });
+  // Saved forms. The list a page gets holds only what the picker shows; the entry itself is
+  // handed over only after you click it, and only to a secure page (or this PC's own pages).
+  const formPage = (url) => /^https:/.test(url) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
+  ipcMain.handle('af-list', (e) => {
+    const url = frameUrl(e); if (!formPage(url) || !settings.offerForms || !autofill) return { items: [], motion: false };
+    return { items: autofill.sorted().map(x => ({ id: x.id, label: Autofill.label(x), sub: Autofill.summary(x) })), motion: settings.motion !== false };
+  });
+  ipcMain.handle('af-fill', (e, id) => {
+    const url = frameUrl(e); if (!formPage(url) || !settings.offerForms || !autofill) return null;
+    const x = autofill.get(String(id)); if (!x) return null;
+    autofill.markUsed(x.id);
+    const { id: _i, created: _c, updated: _u, used: _d, ...fields } = x;
+    return fields;
+  });
+  ipcMain.on('af-submitted', (e, data) => {
+    const url = frameUrl(e); if (!formPage(url) || !data || typeof data !== 'object' || !autofill) return;
+    const tab = wcToTab.get(e.sender.id); if (!tab || isPrivateTab(tab)) return;   // nothing is kept from private windows
+    if (!settings.offerSaveForms) return;
+    const fields = {}; for (const k of Object.keys(data).slice(0, 20)) if (typeof data[k] === 'string') fields[k] = data[k].slice(0, 200);
+    if (!fields.street) return;
+    if (pendingForm) clearTimeout(pendingForm.timer);
+    pendingForm = { wcId: e.sender.id, url, fields };
+    pendingForm.timer = setTimeout(offerSaveForm, 4000);
+  });
+  ipcMain.on('af-manage', (e) => {
+    const tab = wcToTab.get(e.sender.id); if (!tab) return;
+    const c = ctxOfTab(tab), u = c && c.ui; if (!u || u.webContents.isDestroyed()) return;
+    u.webContents.send('panel', 'forms');
   });
 }
 
@@ -5916,6 +5981,22 @@ function setupIPC() {
   });
   on('pw-import', () => importPasswords());
   on('pw-export', () => exportPasswords());
+  // saved forms
+  on('af-list', () => sendForms());
+  on('af-save', (id, fields) => {
+    if (!fields || typeof fields !== 'object') return;
+    if (id) autofill.update(String(id), fields); else autofill.add(fields);
+    sendForms();
+  });
+  handle('af-delete', async (id) => {
+    const x = autofill.get(String(id)); if (!x) return false;
+    const r = await askBox(win, { type: 'question', buttons: ['Delete', 'Cancel'], defaultId: 0, cancelId: 1,
+      message: 'Delete this saved info?', detail: [Autofill.label(x), Autofill.summary(x)].filter(Boolean).join('\n') });
+    if (r.response !== 0) return false;
+    autofill.remove(x.id); push();
+    return true;
+  });
+  on('af-copy', (id, key) => { const x = autofill.get(String(id)); if (x && typeof x[key] === 'string' && x[key]) clipboard.writeText(x[key]); });
 }
 
 // ---------------------------------------------------------------------------
@@ -6346,6 +6427,7 @@ if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
     searches = readJSON('searches.json', []).filter(x => x && typeof x.q === 'string');
     bookmarks = new Bookmarks(() => readJSON('bookmarks.json', null), (d) => writeJSON('bookmarks.json', d));
     passwords = new Passwords(file('passwords.json'));
+    autofill = new Autofill(file('autofill.json'));
     PERF('history, bookmarks, passwords read'); faviconStore = readJSON('favicons.json', {});
     loadDownloads();
     isle.start(() => settings.isle !== false, () => {

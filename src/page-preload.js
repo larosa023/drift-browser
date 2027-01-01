@@ -181,6 +181,221 @@ if (IS_WEB_PAGE && /^https?:$/.test(location.protocol)) {
 }
 
 // ---------------------------------------------------------------------------
+// Saved forms: offer your saved name, email, phone and address on forms (Settings → Saved
+// forms). Like passwords, this runs in the isolated world, the page only sees what you pick,
+// and the main process checks the requesting frame's real address before handing anything
+// over. Card fields are never touched. Only boxes you can see are filled, so a form can't
+// hide extra boxes to collect more than it shows.
+// ---------------------------------------------------------------------------
+if (IS_WEB_PAGE && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))) {
+  let saved = null;           // { items: [{ id, label, sub }], motion } fetched on first use
+  let picker = null;
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+  };
+  const AC = { 'name': 'name', 'given-name': 'given', 'family-name': 'family', 'email': 'email', 'tel': 'phone', 'tel-national': 'phone',
+    'organization': 'org', 'street-address': 'street', 'address-line1': 'street', 'address-line2': 'line2', 'address-level2': 'city',
+    'address-level1': 'state', 'postal-code': 'zip', 'country': 'country', 'country-name': 'country' };
+  const SKIP_AC = /^(cc-|username|current-password|new-password|one-time-code|bday|sex|url|photo|impp|language|transaction)/;
+  const SKIP_TYPE = /^(password|hidden|submit|button|reset|checkbox|radio|file|image|range|color|date|datetime-local|month|week|time|search|url)$/;
+  const SKIP_TEXT = /search|captcha|coupon|promo|voucher|gift|card|\bcc\b|cvv|cvc|security code|expir|user ?name|\blogin\b|password|\botp\b|verif|message|comment|subject|query|keyword|\bnote/;
+  const NAME_NOT = /middle|nick|display|screen|\bpet\b|file|domain|host|team|project|product|event|group|channel|playlist|list|account|business|company|organi|recipient'?s? email/;
+  const RULES = [
+    ['email', /e ?mail/], ['phone', /phone|mobile|\btel\b|telephone|\bcell\b/], ['zip', /\bzip|postal|post ?code|postcode/],
+    ['country', /country/], ['state', /\bstate\b|province|\bregion\b|prefecture/], ['city', /\bcity\b|\btown\b|locality|suburb/],
+    ['line2', /address ?(line )?2|\bline ?2\b|\bapt\b|apartment|suite|\bunit\b|\baddr ?2\b/],
+    ['street', /address|street|\baddr\b|\bline ?1\b/], ['org', /company|organi[sz]ation|business name|employer/],
+    ['given', /first ?name|given ?name|\bfname\b|\bfirst\b|forename/], ['family', /last ?name|family ?name|surname|\blname\b|\blast\b/],
+    ['name', /\bname\b|full ?name/],
+  ];
+  const words = (s) => String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').toLowerCase();
+  function labelText(el) {
+    const bits = [];
+    try { for (const l of el.labels || []) bits.push(l.textContent); } catch {}
+    const by = el.getAttribute('aria-labelledby');
+    if (by) for (const id of by.split(/\s+/)) { const n = document.getElementById(id); if (n) bits.push(n.textContent); }
+    return bits.join(' ').slice(0, 200);
+  }
+  // Which saved detail a box asks for, or '' for none.
+  function kindOf(el) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || el.disabled || el.readOnly) return '';
+    const isSel = el instanceof HTMLSelectElement;
+    if (!isSel && SKIP_TYPE.test(el.type)) return '';
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(t => !/^(section-|shipping|billing|home|work|mobile|fax|pager|on|off)/.test(t));
+    const tok = ac[ac.length - 1] || '';
+    if (tok && SKIP_AC.test(tok)) return '';
+    let k = AC[tok] || '';
+    if (!k) {
+      if (!isSel && el.type === 'email') k = 'email';
+      else if (!isSel && el.type === 'tel') k = 'phone';
+      else {
+        const t = words(`${el.name} ${el.id} ${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''} ${labelText(el)}`);
+        if (!t.trim() || SKIP_TEXT.test(t)) return '';
+        for (const [kind, re] of RULES) if (re.test(t)) { if (kind === 'name' && NAME_NOT.test(t)) return ''; k = kind; break; }
+      }
+    }
+    if (isSel && !['state', 'country'].includes(k)) return '';
+    return k;
+  }
+  const scopeOf = (el) => el.form || el.closest('fieldset, [role=form], section, main') || document;
+  const fieldsIn = (scope) => [...scope.querySelectorAll('input, select')].map(el => [el, kindOf(el)]).filter(([el, k]) => k && visible(el));
+  // Sign-in and sign-up forms belong to the password picker.
+  const hasPassword = (scope) => [...scope.querySelectorAll('input[type=password]')].some(visible);
+  // A lone box needs a clear sign it's for this (a lone "name" box may be naming a playlist).
+  function offerable(el, k) {
+    const scope = scopeOf(el);
+    if (hasPassword(scope)) return false;
+    if (AC[(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).pop()] || k === 'email' || k === 'phone') return true;
+    return fieldsIn(scope).length >= 2;
+  }
+
+  // US states and a few country names, so a dropdown can be set from either spelling.
+  const STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware',
+    DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas',
+    KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi',
+    MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York',
+    NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island',
+    SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington',
+    WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico' };
+  const COUNTRIES = [['US', 'USA', 'United States', 'United States of America'], ['CA', 'CAN', 'Canada'], ['GB', 'UK', 'United Kingdom', 'Great Britain'],
+    ['AU', 'AUS', 'Australia'], ['IE', 'Ireland'], ['MX', 'Mexico'], ['DE', 'Germany'], ['FR', 'France'], ['IT', 'Italy'], ['ES', 'Spain']];
+  const n = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  function spellings(kind, v) {
+    const out = new Set([n(v)]);
+    if (kind === 'state') for (const [ab, full] of Object.entries(STATES)) if (n(ab) === n(v) || n(full) === n(v)) { out.add(n(ab)); out.add(n(full)); }
+    if (kind === 'country') for (const set of COUNTRIES) if (set.some(s => n(s) === n(v))) set.forEach(s => out.add(n(s)));
+    return out;
+  }
+  function pick(sel, kind, v) {
+    const want = spellings(kind, v);
+    const o = [...sel.options].find(o => want.has(n(o.value)) || want.has(n(o.textContent)));
+    return o ? o.value : null;
+  }
+  // Fit what's saved to the box: digits only for a short phone box, the first five of a ZIP+4.
+  function fit(el, kind, v) {
+    const max = el.maxLength > 0 ? el.maxLength : 0;
+    if (kind === 'phone' && max && v.length > max) { const d = v.replace(/\D/g, ''); v = d.length > max ? d.slice(-max) : d; }
+    if (kind === 'zip' && max && v.length > max) v = v.slice(0, max);
+    return v;
+  }
+
+  let glow = true;
+  function put(el, v) {
+    if (el instanceof HTMLSelectElement) { if (el.value === v) return false; el.value = v; }
+    else { el.focus(); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    // The same short green glow as a filled password, unless animations are off.
+    if (glow) try { if (el.animate) el.animate([{ boxShadow: '0 0 0 3px rgba(48,164,108,.6)', backgroundColor: 'rgba(48,164,108,.12)' }, { boxShadow: '0 0 0 3px rgba(48,164,108,0)', backgroundColor: 'rgba(48,164,108,0)' }], { duration: 900, easing: 'ease-out' }); } catch {}
+    return true;
+  }
+  // Fill every empty box of the form from one saved entry, and the box you were in.
+  function fill(anchor, data) {
+    const list = fieldsIn(scopeOf(anchor));
+    const hasSplit = list.some(([, k]) => k === 'given' || k === 'family');
+    let count = 0;
+    for (const [el, k] of list) {
+      let v = data[k] || '';
+      if (k === 'name' && hasSplit && data.given) v = data.given;   // "Name" next to a "Last name" box means the first name
+      if (!v) continue;
+      if (el !== anchor && el.value && !(el instanceof HTMLSelectElement)) continue;
+      if (el instanceof HTMLSelectElement) { const o = pick(el, k, v); if (o != null && put(el, o)) count++; continue; }
+      if (put(el, fit(el, k, v))) count++;
+    }
+    anchor.focus();
+    return count;
+  }
+
+  function closePicker() { if (picker) { picker.remove(); picker = null; } }
+  function showPicker(el) {
+    closePicker();
+    if (!saved || !saved.items.length) return;
+    const r = el.getBoundingClientRect();
+    const host = document.createElement('div');
+    host.style.cssText = `position:fixed;z-index:2147483647;left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px;`;
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = `<style>
+      .box{font:13px/1.3 "Segoe UI",system-ui,sans-serif;min-width:${Math.max(240, Math.min(360, Math.round(r.width)))}px;max-width:360px;background:#202026;color:#ececf1;
+        border-radius:10px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 10px 30px rgba(0,0,0,.4);padding:5px;transform-origin:top left}
+      .hd{font-size:11px;color:#8d8d99;padding:5px 9px 4px}
+      button{all:unset;display:flex;align-items:center;gap:9px;box-sizing:border-box;width:100%;padding:8px 9px;border-radius:7px;cursor:default}
+      button:hover,button:focus{background:rgba(255,255,255,.08)}
+      .k{width:22px;height:22px;border-radius:6px;background:#ff6a3d;display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff;flex:none;text-transform:uppercase}
+      .t{min-width:0}.u,.m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.m{color:#8d8d99;font-size:11.5px}
+      .ft{border-top:1px solid rgba(255,255,255,.07);margin-top:4px;padding-top:4px}.ft button{color:#a9a9b6;font-size:12px;padding:6px 9px}</style>
+      <div class="box"><div class="hd">Saved in Drift</div></div>`;
+    const box = root.querySelector('.box');
+    for (const a of saved.items) {
+      const b = document.createElement('button');
+      b.innerHTML = `<span class="k"></span><span class="t"><div class="u"></div><div class="m"></div></span>`;
+      b.querySelector('.k').textContent = (a.label || '?')[0];
+      b.querySelector('.u').textContent = a.label;
+      b.querySelector('.m').textContent = a.sub || '';
+      b.addEventListener('mousedown', async (e) => {
+        e.preventDefault();
+        if (!e.isTrusted) return;
+        const data = await ipcRenderer.invoke('af-fill', a.id).catch(() => null);
+        closePicker();
+        if (data) fill(el, data);
+      });
+      box.append(b);
+    }
+    const ft = document.createElement('div'); ft.className = 'ft';
+    const m = document.createElement('button'); m.textContent = 'Manage saved info…';
+    m.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.isTrusted) { closePicker(); ipcRenderer.send('af-manage'); } });
+    ft.append(m); box.append(ft);
+    document.documentElement.append(host);
+    picker = host; picker.__for = el;
+    if (saved.motion) try { box.animate([{ opacity: 0, transform: 'translateY(-4px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.3,1)' }); } catch {}
+  }
+
+  const hooked = new WeakSet();
+  async function consider(el) {
+    const k = kindOf(el); if (!k || !visible(el)) return;
+    if (!hooked.has(el)) {
+      hooked.add(el);
+      el.addEventListener('click', () => { if (!picker && !el.value && document.activeElement === el) consider(el); });
+      el.addEventListener('blur', () => setTimeout(() => { if (picker && picker.__for === el) closePicker(); }, 150));
+      el.addEventListener('input', () => { if (picker && picker.__for === el) closePicker(); });
+    }
+    if (el.value && !(el instanceof HTMLSelectElement)) return;
+    if (el instanceof HTMLSelectElement) return;   // dropdowns are filled along with the rest, not offered on their own
+    if (!offerable(el, k)) return;
+    if (saved === null) {
+      saved = await ipcRenderer.invoke('af-list').catch(() => null) || { items: [], motion: false };
+      glow = saved.motion !== false;
+      setTimeout(() => { saved = null; }, 30000);   // pick up changes made in Settings
+    }
+    if (document.activeElement === el) showPicker(el);
+  }
+  // Remember what a sent form held, so Drift can offer to save a new address.
+  let lastSent = '';
+  function capture(scope) {
+    if (!scope || hasPassword(scope)) return;
+    const out = {};
+    for (const [el, k] of fieldsIn(scope)) {
+      let v = el instanceof HTMLSelectElement ? (el.selectedOptions[0] ? el.selectedOptions[0].textContent : '') : el.value;
+      v = String(v || '').trim(); if (v && !out[k]) out[k] = v.slice(0, 200);
+    }
+    if (!out.street || !(out.name || out.given || out.email)) return;
+    const key = JSON.stringify(out); if (key === lastSent) return; lastSent = key;
+    ipcRenderer.send('af-submitted', out);
+  }
+  const start = () => {
+    document.addEventListener('focusin', (e) => { if (e.isTrusted && e.target instanceof HTMLInputElement) consider(e.target); }, true);
+    window.addEventListener('scroll', () => { if (picker) closePicker(); }, true);
+    document.addEventListener('submit', (e) => { if (e.isTrusted) capture(e.target); }, true);
+    document.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      const b = e.target.closest && e.target.closest('button, input[type=submit], [role=button]');
+      if (b) { const f = b.form || b.closest('form'); if (f) capture(f); }
+    }, true);
+    if (document.activeElement instanceof HTMLInputElement) consider(document.activeElement);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+}
+
+// ---------------------------------------------------------------------------
 // Links: when the pointer rests on a link to another site (or presses it), ask Drift to open
 // the connection to that site early, so the page starts loading sooner after the click.
 // ---------------------------------------------------------------------------

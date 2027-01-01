@@ -13,6 +13,7 @@ let dragId = null;
 let EXT = [];          // installed extensions
 let BM = [];           // bookmarks bar items
 let PW = [];           // saved password list (no secrets)
+let AF = [];           // saved forms (name, email, phone, address)
 let lastLayout = null;
 let paletteAnchored = false;
 
@@ -170,6 +171,7 @@ function render() {
   if (S.overlay !== 'railpeek' && document.body.classList.contains('rail-open') && !(pendingOverlay && pendingOverlay.mode === 'railpeek')) instantRail(() => document.body.classList.remove('rail-open', 'rail-in', 'rail-closing'));
   if (S.overlay !== 'bmpop') closeBmPopups(true);
   if (panel === 'passwords') renderPasswords();
+  if (panel === 'forms') renderForms();
   placeActions();
   $('#findbar').hidden = !S.findOpen;
 }
@@ -853,6 +855,8 @@ function togglePanel(name) {
   $('#volume-panel').hidden = panel !== 'volume';
   $('#passwords-panel').hidden = panel !== 'passwords';
   if (panel === 'passwords') { send('pw-list'); openPw = null; }
+  $('#forms-panel').hidden = panel !== 'forms';
+  if (panel === 'forms') { send('af-list'); openAf = null; }
   volKey = '';
   if (panel === 'extensions') send('ext-list');
   render();
@@ -1237,6 +1241,11 @@ function renderSettings() {
       <div class="row"><span class="lbl">Import passwords<small>CSV from Chrome, Edge, Firefox, Bitwarden and others</small></span><button class="mini" id="pw-import">Choose file</button></div>
       <div class="row"><span class="lbl">Export passwords<small>Saves an unencrypted .csv</small></span><button class="mini" id="pw-export">Export</button></div>
     </div>
+    <div class="group"><h4>Saved forms</h4>
+      <div class="row"><span class="lbl">Saved info<small>${S.formsCount || 0} saved · your name, email, phone and address${S.passwordsEncrypted ? ', encrypted with your Windows account' : ''}. No card details</small></span><button class="mini" id="af-manage">Manage</button></div>
+      <div class="row"><span class="lbl">Offer to fill forms<small>Click into a name, email or address box to pick what to fill in</small></span>${sw('offerForms', s.offerForms)}</div>
+      <div class="row"><span class="lbl">Offer to save new addresses<small>After you send a form with an address Drift doesn't have yet. Never in private windows</small></span>${sw('offerSaveForms', s.offerSaveForms)}</div>
+    </div>
     <div class="group"><h4>Bookmarks</h4>
       <div class="row" style="display:block"><span class="lbl">Import from a browser on this PC</span>
         <div class="src-btns">${(bmSources || []).map(n => `<button data-bmsrc="${esc(n)}">${esc(n)}</button>`).join('') || '<small style="color:var(--muted)">No other browsers found</small>'}</div></div>
@@ -1356,6 +1365,7 @@ $('#settings-body').addEventListener('click', (e) => {
   if (e.target.id === 'upd-install') send('update-install');
   if (e.target.closest('[data-uboopts]')) send('ext-options', S.uboId);
   if (e.target.id === 'pw-manage') togglePanel('passwords');
+  if (e.target.id === 'af-manage') togglePanel('forms');
   if (e.target.id === 'pw-import') send('pw-import');
   if (e.target.id === 'pw-export') send('pw-export');
   if (e.target.id === 'bm-export') send('bm-export');
@@ -1911,6 +1921,7 @@ $('#modal').addEventListener('click', (e) => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   if (b.dataset.m === 'cancel') closeModal();
   if (b.dataset.m === 'delete' && b.dataset.bm) { send('bm-delete', b.dataset.bm); closeModal(); }
+  if (b.dataset.m === 'delete' && b.dataset.af) { const id = b.dataset.af; closeModal(); window.drift.invoke('af-delete', id).then(ok => { if (ok) slideAway([document.querySelector(`#forms-body [data-af="${CSS.escape(id)}"]`)], () => send('af-list')); }); }
   if (b.dataset.m === 'delete' && b.dataset.pw) { const id = b.dataset.pw; closeModal(); slideAway([document.querySelector(`#passwords-body [data-pw="${CSS.escape(id)}"]`)], () => send('pw-delete', id)); }
 });
 $('#modal-wrap').addEventListener('mousedown', (e) => { if (e.target.id === 'modal-wrap') closeModal(); });
@@ -1991,6 +2002,76 @@ function editPassword(p) {
     if (!p && (!d.url || !d.password)) return false;
     send('pw-save', p ? p.id : null, { url: d.url, username: d.username, password: d.password });
   }, p ? 'input[name=username]' : 'input[name=url]');
+}
+
+// ---------------------------------------------------------------------- saved forms panel
+const AF_FIELDS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['org', 'Company'], ['street', 'Address'], ['line2', 'Apt, suite'],
+  ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['country', 'Country']];
+let openAf = null;
+const afLabel = (f) => f.name || f.email || f.org || f.street || 'Saved info';
+const afSub = (f) => [[f.street, f.city, f.state].filter(Boolean).join(', '), f.email, f.phone].filter(s => s && s !== afLabel(f))[0] || '';
+function renderForms(fromData) {
+  const body = $('#forms-body');
+  const key = JSON.stringify([openAf, AF.map(f => f.id + f.updated)]);
+  if (!fromData && body.dataset.key === key) return;
+  body.dataset.key = key;
+  body.innerHTML = !AF.length ? `<div class="empty">${icon('form', 22)}<br>No saved info yet.<br>Add your name, email, phone and address,<br>and Drift fills them in on forms for you.<br><button class="link" id="af-add-empty">Add your info</button></div>`
+    : AF.map(f => `
+    <div class="pw ${openAf === f.id ? 'open' : ''}" data-af="${esc(f.id)}">
+      <div class="pw-row" data-act="toggle">
+        <span class="letter" style="background:${letterColor(afLabel(f))}">${esc(afLabel(f)[0] || '?')}</span>
+        <div class="meta"><div class="name">${esc(afLabel(f))}</div><div class="sub">${esc(afSub(f))}</div></div>
+        <span class="chev">${icon('chev', 14)}</span>
+      </div>
+      <div class="pw-detail">
+        ${AF_FIELDS.filter(([k]) => f[k]).map(([k, l]) => `<div class="pw-field"><span class="k">${l}</span><span class="v">${esc(f[k])}</span>
+          <button class="ib" data-act="copy" data-k="${k}" title="Copy ${l.toLowerCase()}">${icon('copy', 14)}</button></div>`).join('')}
+        <div class="pw-actions"><button data-act="edit">Edit</button><button class="danger" data-act="delete">Delete</button></div>
+      </div>
+    </div>`).join('');
+  const add = $('#af-add-empty'); if (add) add.onclick = () => editForm(null);
+}
+$('#af-add').onclick = () => editForm(null);
+$('#forms-body').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-af]'); const act = e.target.closest('[data-act]');
+  if (!row || !act) return;
+  const id = row.dataset.af; const f = AF.find(x => x.id === id); if (!f) return;
+  const a = act.dataset.act;
+  if (a === 'toggle') {
+    openAf = openAf === id ? null : id; renderForms(true);
+    const d = openAf && motionOK() && document.querySelector(`#forms-body [data-af="${CSS.escape(id)}"] .pw-detail`);
+    if (d) d.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  }
+  if (a === 'copy') { send('af-copy', id, act.dataset.k); toast(`${icon('copy')}<span>Copied</span>`); copyTick(act); }
+  if (a === 'edit') editForm(f);
+  if (a === 'delete') { if (await window.drift.invoke('af-delete', id)) slideAway([row], () => send('af-list')); }
+});
+function editForm(f) {
+  const v = (k) => esc(f ? f[k] || '' : '');
+  const inp = (k, l, extra = '') => `<label class="${['name', 'email', 'street', 'line2', 'org'].includes(k) ? 'wide' : ''}">${l}<input name="${k}" value="${v(k)}" spellcheck="false" ${extra}></label>`;
+  openModal(`
+    <h3>${f ? 'Edit saved info' : 'Add your info'}</h3>
+    <div class="af-grid">
+      ${inp('name', 'Full name', 'autocomplete="off"')}
+      ${inp('email', 'Email', 'type="email" autocomplete="off"')}
+      ${inp('phone', 'Phone', 'type="tel" autocomplete="off"')}
+      ${inp('org', 'Company (optional)', 'autocomplete="off"')}
+      ${inp('street', 'Street address', 'autocomplete="off"')}
+      ${inp('line2', 'Apt, suite, unit (optional)', 'autocomplete="off"')}
+      ${inp('city', 'City', 'autocomplete="off"')}
+      ${inp('state', 'State', 'autocomplete="off" placeholder="NJ"')}
+      ${inp('zip', 'ZIP code', 'autocomplete="off" inputmode="numeric"')}
+      ${inp('country', 'Country', 'autocomplete="off" placeholder="United States"')}
+    </div>
+    <p class="af-note">Kept on this PC${S.passwordsEncrypted ? ', encrypted with your Windows account' : ''}. Drift fills it in only when you pick it on a form.</p>
+    <div class="actions">${f ? `<button type="button" class="danger" data-m="delete" data-af="${esc(f.id)}">Delete</button>` : ''}<span class="grow"></span>
+      <button type="button" data-m="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>`,
+  (d) => {
+    const fields = {}; for (const [k] of AF_FIELDS) fields[k] = (d[k] || '').trim();
+    if (!Object.values(fields).some(Boolean)) return false;
+    // A changed name is split into first and last name again when saved.
+    send('af-save', f ? f.id : null, { ...fields, given: '', family: '' });
+  });
 }
 
 // ---------------------------------------------------------------------- split view
@@ -2085,6 +2166,7 @@ window.drift.on('state', (s) => {
 window.drift.on('extensions', (list) => { EXT = list; render(); });
 window.drift.on('bookmarks', (list) => { BM = list; renderBookmarks(); });
 window.drift.on('passwords', (list) => { PW = list; if (panel === 'passwords') renderPasswords(true); });
+window.drift.on('forms', (list) => { AF = list; if (panel === 'forms') renderForms(true); });
 window.drift.on('toast', (t) => {
   const actions = [];
   if (t.action && t.action.bm) actions.push({ label: t.action.label, run: () => { const b = findBm(t.action.bm); if (b) editBookmark(b); } });

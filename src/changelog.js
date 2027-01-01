@@ -1,6 +1,12 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.44.0', date: '2027-01-01', items: [
+    ['new', 'Saved forms: Drift can keep your name, email, phone and address and fill them in on web forms, the way it fills in passwords. Click into a name, email or address box and pick your saved info; every empty box in the form fills in at once, with a short green glow.'],
+    ['new', 'Add, edit and delete your saved info in Settings → Saved forms (or "Manage saved info…" at the bottom of the list on a form). Like passwords, it stays on your PC, encrypted with your Windows account.'],
+    ['new', 'After you send a form with an address Drift doesn\'t have yet, a small card offers to save it. Nothing is saved from private windows, and you can turn the offer off.'],
+    ['changed', 'Drift never fills in card details, sign-in boxes or boxes you can\'t see, and it only offers your info on secure (https) pages.'],
+  ] },
   { version: '1.43.0', date: '2026-12-31', items: [
     ['new', 'Screenshots (Ctrl+Shift+S): a quick white flash, then the shot shrinks into the bottom-right corner and slides away, so you can see it worked.'],
     ['new', 'Reopening a closed tab (Ctrl+Shift+T) slides it back into its old spot while the tabs below make room.'],
