@@ -679,3 +679,45 @@ if (IS_WEB_PAGE) {
     setTimeout(() => g.remove(), 900);   // (and gone even if the tab is hidden and the animation never runs)
   }, true);
 }
+
+// ---------------------------------------------------------------------------
+// History search by words on the page: Drift asks once, a few seconds after the page has
+// loaded (see grabPageWords in main.js). Reads only text already on the page, no layout, and
+// never what's in boxes you type in, editable areas or scripts. At most a few thousand letters.
+// ---------------------------------------------------------------------------
+if (IS_WEB_PAGE && /^https?:$/.test(location.protocol) && window === window.top) {
+  // Menus, headers, footers and side columns say the same on every page of a site: left out
+  // (and on YouTube the guide, the Up next list and comments, so a video is found by its own words).
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'OBJECT', 'CODE', 'PRE',
+    'NAV', 'HEADER', 'FOOTER', 'ASIDE', 'BUTTON', 'DIALOG', 'YTD-MASTHEAD', 'YTD-GUIDE-RENDERER', 'YTD-MINI-GUIDE-RENDERER', 'TP-YT-APP-DRAWER', 'YTD-COMMENTS', 'YTD-WATCH-NEXT-SECONDARY-RESULTS-RENDERER']);
+  const SKIP_ROLES = new Set(['navigation', 'banner', 'contentinfo', 'complementary', 'menu', 'menubar', 'dialog', 'search']);
+  const LIMIT = 2600;
+  function pageWords() {
+    const root = document.querySelector('main, [role=main], article') || document.body;
+    if (!root) return '';
+    const parts = [];
+    let n = 0;
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (node.nodeType === 1) {
+          if (SKIP.has(node.tagName.toUpperCase()) || node.hasAttribute('contenteditable') || node.hidden || node.getAttribute('aria-hidden') === 'true' || SKIP_ROLES.has(node.getAttribute('role'))) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let steps = 0;
+    while (n < LIMIT && steps++ < 40000) {
+      const node = walk.nextNode(); if (!node) break;
+      const t = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (t.length < 2) continue;
+      parts.push(t); n += t.length + 1;
+    }
+    return parts.join(' ').slice(0, LIMIT);
+  }
+  ipcRenderer.on('drift-pagetext-grab', (_e, url) => {
+    if (url !== location.href) return;
+    const go = () => { if (url !== location.href) return; try { const t = pageWords(); if (t.length >= 20) ipcRenderer.send('drift-pagetext', url, t); } catch {} };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 0);
+  });
+}

@@ -43,6 +43,10 @@
   .x:hover { background: var(--chip); color: var(--fg); }
   .empty { color: var(--muted); text-align: center; padding: 60px 0; }
   .more { display: block; margin: 18px auto 0; }
+  .main .snip { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.45; margin-top: 2px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .main .snip::before { content: "On the page: "; color: color-mix(in srgb, var(--accent) 80%, var(--muted)); font-weight: 600; }
+  .words-hint { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 13px; }
+  .words-hint button { font: inherit; font-weight: 600; font-size: 12.5px; border: 0; border-radius: 8px; padding: 5px 11px; cursor: pointer; background: var(--accent); color: #fff; margin-left: auto; }
   mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; border-radius: 3px; }
   @media (max-width: 560px) { .row { grid-template-columns: 26px 1fr 28px; } .time, .meta { display: none; } }
 </style>
@@ -72,6 +76,26 @@
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   D.searches.sort((a, b) => b.t - a.t); D.sites.sort((a, b) => b.last - a.last);
   let tab = D.tab === 'sites' ? 'sites' : 'searches', filter = '', engine = '', limit = 300;
+  // Words on pages (kept on this PC): pages whose text has every word you typed.
+  let hits = new Map(), hitsFor = '', findTimer = null, findSeq = 0, hitsNew = false;
+  function findWords() {
+    clearTimeout(findTimer);
+    const q = filter, seq = ++findSeq;
+    if (!D.words || q.replace(/\s+/g, '').length < 2) { if (hits.size || hitsFor) { hits = new Map(); hitsFor = ''; render(); } return; }
+    findTimer = setTimeout(async () => {
+      let list = [];
+      try { const r = await fetch('drift://history/find?q=' + encodeURIComponent(q), { headers: { 'x-drift-history': '1' } }); if (r.ok) list = await r.json(); } catch {}
+      if (seq !== findSeq) return;
+      hits = new Map((Array.isArray(list) ? list : []).map(h => [h.url, h.snippet])); hitsFor = q; hitsNew = true;
+      render();
+    }, 160);
+  }
+  const words = () => filter.split(/\s+/).filter(w => w.length > 1);
+  function hlWords(text) {
+    const ws = words(); let s = esc(text); if (!ws.length) return s;
+    const re = new RegExp('(' + ws.map(w => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+    return s.replace(re, '<mark>$1</mark>');
+  }
   let cascade = true;
   // Removing an entry: its row slides off to the right before the list closes up.
   function gone(b, then) {
@@ -103,7 +127,7 @@
 
   function items() {
     if (tab === 'searches') return D.searches.filter(s => (!engine || s.engine === engine) && (!filter || s.q.toLowerCase().includes(filter)));
-    return D.sites.filter(s => (!engine || hostOf(s.url) === engine) && (!filter || (s.title || '').toLowerCase().includes(filter) || s.url.toLowerCase().includes(filter)));
+    return D.sites.filter(s => (!engine || hostOf(s.url) === engine) && (!filter || (s.title || '').toLowerCase().includes(filter) || s.url.toLowerCase().includes(filter) || (hitsFor === filter && hits.has(s.url))));
   }
 
   function renderChips() {
@@ -123,11 +147,15 @@
     const clear = $('#clear'); clear.classList.remove('armed');
     clear.textContent = tab === 'searches' ? 'Clear all searches' : 'Clear all sites';
     clear.hidden = !(tab === 'searches' ? D.searches.length : D.sites.length);
-    $('#q').placeholder = tab === 'searches' ? 'Find a search' : 'Find a site or page';
+    $('#q').placeholder = tab === 'searches' ? 'Find a search' : D.words ? 'Find a site, or words that were on a page' : 'Find a site or page';
     renderChips();
     const list = items();
+    // In Searches, words found on pages you visited: one tap shows those pages.
+    const hintN = tab === 'searches' && filter && hitsFor === filter ? D.sites.filter(s => hits.has(s.url)).length : 0;
+    const hint = hintN ? `<div class="words-hint"><span>${hintN === 1 ? '1 page you visited has' : hintN.toLocaleString() + ' pages you visited have'} these words on it</span><button id="to-words">Show</button></div>` : '';
     if (!list.length) {
-      $('#list').innerHTML = `<div class="empty">${filter || engine ? 'Nothing matches.' : tab === 'searches' ? 'Searches you make (in the address bar, on Google, YouTube, Amazon and more) show up here.' : 'Sites you visit show up here.'}</div>`;
+      $('#list').innerHTML = hint + `<div class="empty">${filter || engine ? 'Nothing matches.' : tab === 'searches' ? 'Searches you make (in the address bar, on Google, YouTube, Amazon and more) show up here.' : 'Sites you visit show up here.'}</div>`;
+      hitsNew = false;
       return;
     }
     let html = '', curDay = '';
@@ -144,10 +172,11 @@
           <button class="x" data-del-search="${it.t}" title="Remove">×</button></a>`;
       } else {
         const host = hostOf(it.url);
+        const snip = filter && hitsFor === filter ? hits.get(it.url) : '';
         html += `<a class="row" href="${esc(it.url)}" title="${esc(it.url)}">
           <span class="time">${timeOf(t)}</span>
           <span class="badge" style="background:${hue(host)}">${esc((host[0] || '?').toUpperCase())}</span>
-          <span class="main"><b>${hl(it.title || host)}</b><small>${hl(it.url.replace(/^https?:\/\/(www\.)?/, ''))}</small></span>
+          <span class="main"><b>${hl(it.title || host)}</b><small>${hl(it.url.replace(/^https?:\/\/(www\.)?/, ''))}</small>${snip ? `<span class="snip">${hlWords(snip)}</span>` : ''}</span>
           <span class="meta">${it.visits > 1 ? it.visits + ' visits' : ''}</span>
           <button class="x" data-del-site="${esc(it.url)}" title="Remove">×</button></a>`;
       }
@@ -155,7 +184,11 @@
     html += '</div></div>';
     if (tab === 'sites' && engine) html = `<div style="margin:4px 6px 0"><button class="ghost danger" id="del-host">Remove everything from ${esc(engine)}</button></div>` + html;
     if (list.length > limit) html += `<button class="ghost more" id="more">Show more (${(list.length - limit).toLocaleString()} left)</button>`;
-    $('#list').innerHTML = html;
+    $('#list').innerHTML = hint + html;
+    // Words found on pages: their bits of text open under the rows as they arrive.
+    if (hitsNew && D.motion !== false) [...document.querySelectorAll('#list .snip, #list .words-hint')].slice(0, 16).forEach((el, n) =>
+      el.animate([{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: n * 18, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
+    hitsNew = false;
     // The page opening, or switching between Searches and Sites: the first rows cascade in.
     if (cascade && D.motion !== false) [...document.querySelectorAll('#list .day h2, #list .row')].slice(0, 16).forEach((el, n) =>
       el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: n * 22, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
@@ -171,6 +204,7 @@
     if (b.dataset.tab) { cascade = tab !== b.dataset.tab; tab = b.dataset.tab; engine = ''; limit = 300; render(); return; }
     if ('eng' in b.dataset) { engine = b.dataset.eng; limit = 300; render(); return; }
     if (b.id === 'more') { limit += 500; render(); return; }
+    if (b.id === 'to-words') { cascade = true; tab = 'sites'; engine = ''; limit = 300; render(); return; }
     if (b.id === 'del-host') {
       if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again to remove'; return; }
       const h = engine; D.sites = D.sites.filter(s => hostOf(s.url) !== h); send({ hosts: [h] }); engine = ''; render(); return;
@@ -189,7 +223,7 @@
       setTimeout(render, 200 + (rows.length - 1) * 25);
     }
   });
-  $('#q').addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); limit = 300; render(); });
+  $('#q').addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); limit = 300; render(); findWords(); });
   document.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); } });
   render();
 </script>

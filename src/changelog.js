@@ -1,6 +1,13 @@
 // What's new in each release, shown on the What's new page (drift://whatsnew) after an update.
 // Newest first. Kinds: new, faster, fixed, changed. Written for people using Drift.
 module.exports = [
+  { version: '1.45.0', date: '2027-01-02', items: [
+    ['new', 'YouTube tweaks: two new switches under the tweaks button on YouTube. Hide comments takes away the comments under videos and beside Shorts (live chat stays). Hide recommended videos takes away the Up next list beside a video and the wall of suggestions when it ends (playlists and live chat stay). Hide Shorts is still there too, and each one is its own switch.'],
+    ['new', 'Auto tidy: tabs you haven\'t opened for a day move to Tidied tabs at the bottom of the tab list, so the list stays short. Click one to bring it back with its back and forward history, or bring them all back at once. A note says how many were tidied, with a Bring back button.'],
+    ['changed', 'Auto tidy never touches the tab you\'re on, tabs playing sound, tabs in folders, split view or the multiviewer, Essentials or private windows. Turn it off, pick 12 hours, 1 day, 3 days or 1 week, or tidy straight away in Settings → Tabs & memory.'],
+    ['new', 'History can find a page by words that were on it, not only its title: type in History and the pages that said it show up with the bit of text that matched. In Searches, a note tells you when pages you visited have those words.'],
+    ['changed', 'The words stay on your PC, a few thousand letters per page. Mail, banking sites and private windows are left out, and removing a page from History removes its words too. Turn it off in Settings → Privacy, which also deletes what was kept.'],
+  ] },
   { version: '1.44.0', date: '2027-01-01', items: [
     ['new', 'Saved forms: Drift can keep your name, email, phone and address and fill them in on web forms, the way it fills in passwords. Click into a name, email or address box and pick your saved info; every empty box in the form fills in at once, with a short green glow.'],
     ['new', 'Add, edit and delete your saved info in Settings → Saved forms (or "Manage saved info…" at the bottom of the list on a form). Like passwords, it stays on your PC, encrypted with your Windows account.'],

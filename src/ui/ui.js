@@ -1234,6 +1234,10 @@ function renderSettings() {
       <div class="row"><span class="lbl">Allow WebGPU<small>For 3D and AI sites that need it. Off by default: on some PCs, setting it up for a site freezes the window for a few seconds (Twitch asks for it on every load). Takes effect after restarting Drift.</small></span>${sw('webgpu', s.webgpu)}</div>
       ${s.sleepTabs ? `<div class="row"><span class="lbl">Sleep after</span><select data-sel="sleepMinutes" data-num>
         ${[5, 10, 20, 30, 60, 120].map(m => `<option value="${m}" ${m === s.sleepMinutes ? 'selected' : ''}>${m < 60 ? m + ' min' : m / 60 + ' hr'}</option>`).join('')}</select></div>` : ''}
+      <div class="row"><span class="lbl">Auto tidy old tabs<small>Tabs you haven't opened for a while move to Tidied tabs at the bottom of the tab list, with their back and forward history. Click one to bring it back. Never the tab you're on, tabs playing sound, tabs in folders, split view or the multiviewer</small></span>${sw('autoTidy', s.autoTidy)}</div>
+      ${s.autoTidy ? `<div class="row"><span class="lbl">Tidy tabs not opened for</span><select data-sel="tidyHours" data-num>
+        ${[[12, '12 hours'], [24, '1 day'], [72, '3 days'], [168, '1 week']].map(([h, l]) => `<option value="${h}" ${h === s.tidyHours ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+      <div class="row"><span class="lbl">Tidy now<small>Puts away tabs you haven't opened for ${({ 12: '12 hours', 24: 'a day', 72: '3 days', 168: 'a week' })[s.tidyHours] || 'a day'} straight away</small></span><button class="mini" id="tidy-now">Tidy</button></div>
     </div>
     <div class="group"><h4>Passwords</h4>
       <div class="row"><span class="lbl">Saved passwords<small>${S.passwordCount} saved · ${S.passwordsEncrypted ? 'encrypted with your Windows account' : 'encryption unavailable on this system'}</small></span><button class="mini" id="pw-manage">Manage</button></div>
@@ -1259,6 +1263,7 @@ function renderSettings() {
     </div>
     <div class="group"><h4>Privacy</h4>
       <div class="row"><span class="lbl">History<small>Everything you've searched for and the sites you've visited, by day (Ctrl+H)</small></span><button class="mini" id="open-history">Open</button></div>
+      <div class="row"><span class="lbl">Find pages by their words<small>History can find a page by words that were on it, not only its title. The words stay on this PC. Mail, banking sites and private windows are left out. Turning this off deletes the words kept so far</small></span>${sw('pageWords', s.pageWords)}</div>
       <div class="row" style="display:block"><span class="lbl">Blocked sites<small>Nothing from these sites loads at all, not even inside other pages (like a video player on a stream site), so nothing from them reaches your cache. Subdomains included. One per line</small></span>
         <textarea id="bl-text" spellcheck="false" rows="4" placeholder="badsite.com" style="width:100%;box-sizing:border-box;margin-top:8px;resize:vertical;background:var(--field, rgba(127,127,127,.1));color:inherit;border:1px solid var(--line, rgba(127,127,127,.25));border-radius:8px;padding:8px;font:13px ui-monospace,Consolas,monospace">${esc((s.blockSites || []).join('\n'))}</textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button class="mini" id="bl-save">Save</button>${S.blockRestart ? '<button class="mini" id="bl-restart">Restart Drift</button><small style="color:var(--muted)">Pages from them are blocked now; restart to block everything else</small>' : ''}</div></div>
@@ -1352,6 +1357,7 @@ $('#settings-body').addEventListener('click', (e) => {
   const ud = e.target.closest('[data-undark]'); if (ud) send('undark', ud.dataset.undark);
   const src = e.target.closest('[data-bmsrc]'); if (src) send('bm-import', src.dataset.bmsrc);
   if (e.target.id === 'clear-data') send('clear-data');
+  if (e.target.id === 'tidy-now') send('tidy-now');
   if (e.target.id === 'tw-check') send('tw-check');
   if (e.target.id === 'bs-save') send('blocked-sites', $('#bs-text').value);
   if (e.target.id === 'bl-save') send('block-sites', $('#bl-text').value);
@@ -2176,6 +2182,7 @@ window.drift.on('toast', (t) => {
   if (t.action && t.action.reloadTab) actions.push({ label: 'Reload', run: () => send('reload-tab', t.action.reloadTab) });
   if (t.action && t.action.hangTab) actions.push({ label: 'Reload page', run: () => send('hang-reload', t.action.hangTab) });
   if (t.action && t.action.shot) actions.push({ label: 'Show file', run: () => send('shot-show', t.action.shot) });
+  if (t.action && Array.isArray(t.action.tidyUndo)) actions.push({ label: 'Bring back', run: () => send('tidy-restore', t.action.tidyUndo, false) });
   if (t.action && t.action.dlAllow) actions.push({ label: 'Download anyway', run: () => send('dl-allow', t.action.dlAllow) });
   if (t.action && t.action.popup) {
     if (!t.action.noOpen) actions.push({ label: 'Open', run: () => send('popup-open', t.action.popup) });
@@ -3171,3 +3178,66 @@ $('#btn-newtab').addEventListener('click', () => {
   const sv = motionOK() && $('#btn-newtab svg');
   if (sv) sv.animate([{ transform: 'none' }, { transform: 'rotate(90deg) scale(1.15)', offset: .6 }, { transform: 'rotate(90deg)' }], { duration: 300, easing: 'cubic-bezier(.3,1.3,.5,1)' });
 }, true);
+
+// ---------------------------------------------------------------------------
+// 1.45: Tidied tabs. Auto tidy (Settings → Tabs & memory) moves tabs you haven't opened for a
+// day here, under the tab list, folded away. Click one to bring it back (with its history),
+// or bring them all back; × forgets one. Main keeps the list (tidied.json).
+let TD = { items: [], hours: 24, on: true }, tdCount = null;
+let tdOpen = (() => { try { return localStorage.getItem('drift-tidied-open') === '1'; } catch { return false; } })();
+function ago(t) {
+  const m = Math.max(1, Math.round((Date.now() - t) / 60000));
+  if (m < 60) return m + ' min';
+  const h = Math.round(m / 60); if (h < 24) return h + ' hr';
+  const d = Math.round(h / 24); if (d < 14) return d + (d === 1 ? ' day' : ' days');
+  const w = Math.round(d / 7); return w + ' wk';
+}
+function renderTidied(animateNew) {
+  const box = $('#tidied'), items = TD.items || [];
+  box.hidden = !items.length;
+  box.classList.toggle('open', tdOpen);
+  if (!items.length) { box.__h = ''; tdCount = 0; return; }
+  setHTML(box, `<button class="td-head" data-td="toggle" title="${tdOpen ? 'Fold away' : 'Show tabs you haven\u2019t opened in a while'}"><span class="fchev">${icon('chev', 10)}</span><span class="td-ic">${icon('tidy', 14)}</span><span class="td-name">Tidied tabs</span><span class="td-count">${items.length}</span></button>
+    <div class="td-body">
+      <div class="td-acts"><button data-td="all">Bring all back</button><button data-td="clear">Clear</button></div>
+      ${items.map(x => `<div class="td-row" data-tid="${esc(x.id)}" title="${esc(x.title || x.url)}\nLast opened ${esc(ago(x.used || x.at))} ago · click to bring it back">${favHTML({ url: x.url, favicon: x.favicon }, 14)}<span class="title">${esc(x.title || hostOf(x.url) || x.url)}</span><span class="td-age">${esc(ago(x.used || x.at))}</span><button class="td-x" data-td="forget" title="Forget this tab">${icon('x', 9)}</button></div>`).join('')}
+    </div>`);
+  // New arrivals: the count gives a small pop, like a tab tucked into a box.
+  const grew = tdCount !== null && items.length > tdCount;
+  tdCount = items.length;
+  if (grew && animateNew && motionOK()) {
+    const c = box.querySelector('.td-count'), ic = box.querySelector('.td-ic');
+    if (c) c.animate([{ transform: 'scale(.6)' }, { transform: 'scale(1.3)', offset: .55 }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+    if (ic) ic.animate([{ transform: 'none' }, { transform: 'translateY(2px) scaleY(.85)', offset: .4 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  }
+}
+window.drift.on('tidied', (d) => { TD = d && Array.isArray(d.items) ? d : { items: [] }; renderTidied(true); });
+$('#tidied').addEventListener('click', (e) => {
+  const box = $('#tidied');
+  const b = e.target.closest('[data-td]'), row = e.target.closest('[data-tid]');
+  const act = b && b.dataset.td;
+  if (act === 'toggle') {
+    tdOpen = !tdOpen; try { localStorage.setItem('drift-tidied-open', tdOpen ? '1' : '0'); } catch {}
+    renderTidied();
+    const body = box.querySelector('.td-body');
+    if (tdOpen && body && motionOK()) {
+      const h = body.scrollHeight;
+      body.animate([{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+      [...body.querySelectorAll('.td-row')].slice(0, 10).forEach((el, n) => el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay: 40 + n * 22, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }));
+    }
+    return;
+  }
+  if (act === 'all') { send('tidy-restore', (TD.items || []).map(x => x.id), false); return; }
+  if (act === 'clear') {
+    if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Click again'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armed'); b.textContent = 'Clear'; } }, 3000); return; }
+    send('tidy-forget', 'all'); return;
+  }
+  if (!row) return;
+  const id = row.dataset.tid;
+  const done = () => send(act === 'forget' ? 'tidy-forget' : 'tidy-restore', [id], true);
+  // The row slides out: up toward the tab list when it comes back, to the side when forgotten.
+  if (!motionOK()) return done();
+  row.style.pointerEvents = 'none';
+  row.animate(act === 'forget' ? [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(30px)' }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-14px) scale(.97)' }],
+    { duration: 180, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }).finished.then(done, done);
+});

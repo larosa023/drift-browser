@@ -21,6 +21,7 @@ const { installChromeWebStore, uninstallExtension } = require('electron-chrome-w
 const { Bookmarks, chromiumProfiles, fromChromiumJSON, fromNetscapeHTML, toNetscapeHTML } = require('./bookmarks');
 const { Passwords } = require('./passwords');
 const { Autofill } = require('./autofill');
+const { PageText, skipHost: pageTextSkip } = require('./pagetext');
 const WALLPAPERS = require('./wallpapers');
 const isle = require('./isle');
 const { FILE_TYPES, BOOST_ARG, launchTargets, launchRequestFor } = require('./launch.js');
@@ -113,6 +114,9 @@ const DEFAULT_SETTINGS = {
   keepRunning: false,        // closing Drift keeps it running hidden, ready to reopen at once (installed copy on Windows only)
   sleepTabs: true,
   sleepMinutes: 20,
+  autoTidy: true,            // tabs you haven't opened for tidyHours move to "Tidied tabs" under the tab list
+  tidyHours: 24,
+  pageWords: true,           // keep the words on pages you visit (on this PC) so History can find them
   permissions: {},           // { "origin|perm": true/false }
   hiddenActions: [],         // (old setting, no longer used)
   pinnedActions: [],         // extension ids whose buttons stay in the toolbar; the rest are under the puzzle button
@@ -428,6 +432,8 @@ let essentials = [];       // [{ id, url, title, favicon }]: Essentials, shared 
 let bookmarks = null;      // Bookmarks store
 let passwords = null;      // Passwords store
 let autofill = null;       // saved forms (name, email, phone, address)
+let pageText = null;       // words on pages you visited, for History search (pagetext.js)
+let tidied = [];           // tabs auto tidy put away, newest first (tidied.json)
 const downloads = [];
 const wcToTab = new Map();
 
@@ -465,7 +471,7 @@ function windowSnapshot(c) {
   let bounds = null;
   try { if (c.win && !c.win.isDestroyed()) bounds = c.win.isMaximized() || c.win.isFullScreen() ? c.win.getNormalBounds() : c.win.getBounds(); } catch {}
   return {
-    tabs: kept.map(t => { const hist = tabHist(t); return { url: t.url, title: t.title, favicon: (t.favicon || '').length < 12000 ? t.favicon : '', ...(t.ws ? { ws: t.ws } : {}), ...(t.folder ? { folder: t.folder } : {}), ...(hist ? { hist } : {}) }; }),
+    tabs: kept.map(t => { const hist = tabHist(t); return { url: t.url, title: t.title, favicon: (t.favicon || '').length < 12000 ? t.favicon : '', ...(t.ws ? { ws: t.ws } : {}), ...(t.folder ? { folder: t.folder } : {}), ...(hist ? { hist } : {}), used: t.lastActive || 0 }; }),
     ws: c.ws || null,
     ...((c.folders || []).length ? { folders: c.folders.filter(f => kept.some(t => t.folder === f.id)).map(f => ({ id: f.id, name: f.name, color: f.color, collapsed: !!f.collapsed })) } : {}),
     active: Math.max(0, idx(c.activeId)),
@@ -983,6 +989,8 @@ function createTab(url = NEWTAB, opts = {}) {
     volume: 1, hadAudio: false,
     blocked: 0, lastActive: Date.now(), crashed: false,
   };
+  // A restored tab keeps when you last used it (for auto tidy).
+  if (typeof opts.used === 'number' && opts.used > 0 && opts.used < tab.lastActive) tab.lastActive = opts.used;
   // Back/forward history to come back with (a restored session, a reopened tab).
   if (opts.hist && Array.isArray(opts.hist.entries) && opts.hist.entries.length) tab.sleepHistory = opts.hist;
   let index = opts.index;
@@ -1171,14 +1179,14 @@ function wireTab(tab, wc) {
     tab.__volReloadOffered = false; tab.__volReached = false;
     if (hostOf(url) !== tab.iconHost) tab.iconHost = '';
     if (hostOf(url) !== hostOf(tab.url)) tab.favicon = faviconStore[hostOf(url)] || '';
-    tab.url = url; addHistory(url, wc.getTitle()); upd();
+    tab.url = url; addHistory(url, wc.getTitle()); upd(); grabPageWords(tab, wc, url);
     if (/^https?:/.test(url)) applySiteZoom(wc, url);
     if (wantsDark(url) !== !!tab.dark && !isInternal(url)) setImmediate(() => { if (useTab(tab)) rebuildView(tab); });
     if (pendingLogin && pendingLogin.wcId === wc.id) offerSavePassword();
     if (pendingForm && pendingForm.wcId === wc.id) offerSaveForm();
   });
   wc.on('did-navigate-in-page', (_e, url, isMain) => {
-    if (isMain) { tab.url = url; addHistory(url, wc.getTitle()); upd(); }
+    if (isMain) { tab.url = url; addHistory(url, wc.getTitle()); upd(); grabPageWords(tab, wc, url); }
     if (isMain && pendingLogin && pendingLogin.wcId === wc.id) offerSavePassword();
     if (isMain && pendingForm && pendingForm.wcId === wc.id) offerSaveForm();
   });
@@ -1602,7 +1610,7 @@ function closeTab(id, opts = {}) {
   if (i < 0) return;
   const tab = tabs[i];
   if (tab.pinned && !opts.remove) { unloadEssential(tab); return; }
-  if (!isInternal(tab.url) && !isPrivateTab(tab)) {
+  if (!isInternal(tab.url) && !isPrivateTab(tab) && !opts.tidy) {
     closedTabs.push({ url: tab.url, title: tab.title, favicon: tab.favicon, index: i, ws: tab.ws, folder: tab.folder || null, hist: tabHist(tab, 25) });
     if (closedTabs.length > 25) closedTabs.shift();
   }
@@ -2023,6 +2031,67 @@ function sleepIdleTabs() {
   push();
 }
 setInterval(sleepIdleTabs, 60000);
+
+// ---------------------------------------------------------------------------
+// Auto tidy (Settings → Tabs & memory): tabs you haven't opened for a day (tidyHours) move out
+// of the tab list into "Tidied tabs" at its bottom, with their back/forward history, and come
+// back with a click. Never the tab you're on, tabs in split view or the multiviewer, tabs
+// playing sound, tabs in folders, Essentials or private windows. Kept in tidied.json.
+// ---------------------------------------------------------------------------
+const TIDY_KEEP = 150;   // the newest tidied tabs kept
+let tidySeq = 0;
+const saveTidied = debounceSave(() => writeJSON('tidied.json', tidied), 600);
+function tidiedForUi() { return tidied.map(x => ({ id: x.id, url: x.url, title: x.title, favicon: x.favicon, at: x.at, used: x.used })); }
+const sendTidied = debounce(() => sendAll('tidied', { items: tidiedForUi(), hours: settings.tidyHours, on: !!settings.autoTidy }), 30);
+function tidyOldTabs(manual = false) {
+  if (!settings || (!settings.autoTidy && !manual)) return 0;
+  const now = Date.now(), cutoff = now - (Number(settings.tidyHours) || 24) * 3600e3;
+  let total = 0;
+  forEachWin((c) => {
+    if (c.private) return;
+    const old = tabs.filter(t => {
+      if (t.pinned || t.folder || t.audible || t.id === activeId || isInternal(t.url) || !/^(https?|file):/i.test(t.url)) return false;
+      if (splitOf(t.id) || gridOf(t.id)) return false;
+      return (t.lastActive || now) < cutoff;
+    });
+    if (!old.length) return;
+    const ids = [];
+    for (const t of old) {
+      const rec = { id: 'td' + now.toString(36) + (tidySeq++).toString(36), url: t.url, title: t.title || '', favicon: (t.favicon || '').length < 12000 ? t.favicon : '',
+        at: now, used: t.lastActive || 0, ...(t.ws ? { ws: t.ws } : {}) };
+      const hist = tabHist(t, 25); if (hist) rec.hist = hist;
+      tidied.unshift(rec); ids.push(rec.id);
+      closeTab(t.id, { tidy: true });
+    }
+    total += ids.length;
+    const span = { 12: '12 hours', 24: 'a day', 72: '3 days', 168: 'a week' }[settings.tidyHours] || 'a while';
+    if (c.ui && !c.ui.webContents.isDestroyed()) c.ui.webContents.send('toast', { text: `Tidied ${ids.length} tab${ids.length === 1 ? '' : 's'} you haven't opened in ${span}`, icon: 'tidy', ms: 9000, action: { tidyUndo: ids } });
+  });
+  if (total) { if (tidied.length > TIDY_KEEP) tidied.length = TIDY_KEEP; saveTidied(); sendTidied(); }
+  else if (manual && ui && !ui.webContents.isDestroyed()) ui.webContents.send('toast', { text: 'No old tabs to tidy', icon: 'tidy', ms: 2200 });
+  return total;
+}
+setInterval(() => tidyOldTabs(), 30 * 60000);
+// Bring tidied tabs back into this window: one (opened) or several (asleep, in their order).
+function restoreTidied(ids, open) {
+  if (!cur || cur.private || !Array.isArray(ids)) return;   // private windows don't show them
+  const want = new Set(ids); const recs = tidied.filter(x => want.has(x.id));
+  if (!recs.length) return;
+  tidied = tidied.filter(x => !want.has(x.id));
+  saveTidied(); sendTidied();
+  const single = recs.length === 1 && open !== false;
+  [...recs].reverse().forEach((r) => {   // oldest tidied first, so the list reads as it did
+    const ws = r.ws && wsOn() && settings.wsList.some(w => w.id === r.ws) ? r.ws : undefined;
+    const t = createTab(r.url, { title: r.title, favicon: r.favicon, hist: r.hist, ws, lazy: !single, activate: single });
+    t.lastActive = Date.now();
+  });
+  push(); saveSession();
+}
+function forgetTidied(ids) {
+  const want = new Set(ids === 'all' ? tidied.map(x => x.id) : ids);
+  const n = tidied.length; tidied = tidied.filter(x => !want.has(x.id));
+  if (tidied.length !== n) { saveTidied(); sendTidied(); }
+}
 
 // ---------------------------------------------------------------------------
 // Multiviewer: 2–4 tabs on screen at once in one window (cur.grid = { ids, layout, audio }).
@@ -2992,6 +3061,18 @@ function addSearch(url) {
   else searches.unshift({ q: s0.q, engine: s0.engine, url, t: Date.now() });
   if (searches.length > 5000) searches.length = 5000;
   saveSearches();
+}
+
+// History search by words on the page (pagetext.js): a few seconds after a page (or a site's
+// own in-page navigation, like the next YouTube video) has loaded, its text is asked for once.
+// Nothing from private windows, mail or banking sites, or pages that aren't in your history.
+function grabPageWords(tab, wc, url) {
+  clearTimeout(tab.wordsTimer);
+  if (!settings.pageWords || !pageText || !/^https?:/i.test(url) || isPrivateTab(tab) || tab.glance || pageTextSkip(hostOf(url))) return;
+  tab.wordsTimer = setTimeout(() => {
+    if (!tab.view || tab.view.webContents !== wc || wc.isDestroyed() || tab.url !== url || !history.has(url) || isPrivateTab(tab)) return;
+    try { wc.send('drift-pagetext-grab', url); } catch {}
+  }, 3500);
 }
 
 // History page: switch to it if it's open in this window, else open it (fresh) in a new tab.
@@ -4082,17 +4163,27 @@ function setupProtocol() {
       if (req.method !== 'POST' || req.headers.get('x-drift-history') !== '1') return new Response('', { status: 403 });
       let b = {}; try { b = JSON.parse(await req.text()); } catch {}
       if (b.all === 'searches') searches = [];
-      if (b.all === 'sites') { history.clear(); }
+      if (b.all === 'sites') { history.clear(); if (pageText) pageText.clear(); }
       if (Array.isArray(b.searches)) { const del = new Set(b.searches.map(Number)); searches = searches.filter(x => !del.has(x.t)); }
-      if (Array.isArray(b.sites)) for (const url of b.sites) history.delete(String(url));
-      if (Array.isArray(b.hosts)) { const hs = new Set(b.hosts.map(String)); for (const k of [...history.keys()]) if (hs.has(hostOf(k))) history.delete(k); }
+      const gone = [];
+      if (Array.isArray(b.sites)) for (const url of b.sites) { history.delete(String(url)); gone.push(String(url)); }
+      if (Array.isArray(b.hosts)) { const hs = new Set(b.hosts.map(String)); for (const k of [...history.keys()]) if (hs.has(hostOf(k))) { history.delete(k); gone.push(k); } }
+      if (gone.length && pageText) pageText.remove(gone);
       histVer++; topCache = null; saveSearches(); saveHistory();
       return new Response(null, { status: 204 });
+    }
+    // Find pages by the words that were on them (only this PC's copy; see pagetext.js).
+    if (u.hostname === 'history' && u.pathname === '/find') {
+      if (req.headers.get('x-drift-history') !== '1') return new Response('', { status: 403 });
+      const q = String(u.searchParams.get('q') || '').slice(0, 200);
+      let hits = [];
+      try { hits = settings.pageWords && pageText ? (await pageText.search(q, 300)).filter(h => history.has(h.url)) : []; } catch (e) { console.error('pagetext search', e.message); }
+      return new Response(JSON.stringify(hits), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     if (u.hostname === 'history') {
       let html = await fs.promises.readFile(path.join(PAGES_DIR, 'history.html'), 'utf8');
       const sites = [...history.values()].sort((a, b) => b.last - a.last).slice(0, 4000).map(h => ({ url: h.url, title: h.title || '', last: h.last, visits: h.visits }));
-      const data = { searches, sites, accent: accentColor(), dark: isDark(), motion: settings.motion !== false, tab: u.searchParams.get('tab') || 'searches' };
+      const data = { searches, sites, accent: accentColor(), dark: isDark(), motion: settings.motion !== false, tab: u.searchParams.get('tab') || 'searches', words: !!settings.pageWords };
       const json = JSON.stringify(data).replace(/</g, '\\u003c');
       html = html.replace('/*__DATA__*/null', () => json);   // (a function: "$&" in a search mustn't be a pattern)
       return new Response(themed(html), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
@@ -4740,6 +4831,7 @@ function setSetting(key, value) {
   if (key === 'workspaces') setWorkspacesOn(!!value);
   if (key === 'startupBoost') applyStartupBoost();
   if (key === 'theme') nativeTheme.themeSource = value;
+  if (key === 'autoTidy' || key === 'tidyHours') sendTidied();
   if (['theme', 'accent', 'searchEngine', 'wallpaper', 'wallpaperDim', 'wallpaperBlur', 'wallpaperNewTab'].includes(key)) refreshNewTabs();
   if (key === 'forceDark') {
     for (const t of allTabs()) if (t.view && !isInternal(t.url) && wantsDark(t.url) !== !!t.dark) { useTab(t); rebuildView(t); }
@@ -5440,6 +5532,12 @@ function setupPageIPC() {
     const url = frameUrl(e); if (!siteTweaks.siteOf(url) || siteTweaks.siteOf(url).id !== 'youtube' || !siteTweaks.isOn(settings.tweaks, 'yt.sponsor')) return [];
     return typeof vid === 'string' && /^[\w-]{11}$/.test(vid) ? sponsorSegments(vid) : [];
   });
+  ipcMain.on('drift-pagetext', (e, url, text) => {
+    if (!pageText || !settings.pageWords || e.senderFrame !== e.sender.mainFrame || typeof url !== 'string' || typeof text !== 'string') return;
+    const tab = wcToTab.get(e.sender.id); if (!tab || isPrivateTab(tab) || tab.glance) return;
+    if (frameUrl(e) !== url || tab.url !== url || !history.has(url) || pageTextSkip(hostOf(url))) return;
+    pageText.add(url, text.slice(0, 20000));
+  });
   ipcMain.on('sb-skipped', (e, cat, from) => {
     const tab = wcToTab.get(e.sender.id); if (!tab || typeof from !== 'number') return;
     const c = ctxOfTab(tab), u = c && c.ui; if (!u || u.webContents.isDestroyed()) return;
@@ -5571,7 +5669,10 @@ function setupIPC() {
   on('preconnect', (target) => warmOrigin(target));
   const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { const c = ctxOfUi(e.sender); if (!c) return null; useWin(c); return fn(...a); });
 
-  on('ready', () => { resetSent(cur); push(); layout(); sendBookmarks(); });
+  on('ready', () => { resetSent(cur); push(); layout(); sendBookmarks(); sendTidied(); });
+  on('tidy-restore', (ids, open) => restoreTidied(Array.isArray(ids) ? ids.map(String) : [String(ids)], open !== false));
+  on('tidy-forget', (ids) => forgetTidied(ids === 'all' ? 'all' : (Array.isArray(ids) ? ids : [ids]).map(String)));
+  on('tidy-now', () => tidyOldTabs(true));
   on('activate', (id, noFocus) => activate(id, { noFocus: !!noFocus }));
   on('focus-page', () => { if (!overlay) focusPage(); });
   on('close-tab', (id) => closeTab(id));
@@ -5698,8 +5799,10 @@ function setupIPC() {
     if (key === 'tabSize' && !['compact', 'normal', 'roomy'].includes(value)) return;
     if (key === 'scrollbars' && !['drift', 'hidden', 'system'].includes(value)) return;
     if (key === 'mica') value = !!value;
-    if (key === 'startupBoost' || key === 'keepRunning') value = !!value;
+    if (key === 'startupBoost' || key === 'keepRunning' || key === 'autoTidy' || key === 'pageWords') value = !!value;
+    if (key === 'tidyHours') { value = Number(value); if (![12, 24, 72, 168].includes(value)) return; }
     if (key === 'customCss') value = String(value || '').slice(0, 20000);
+    if (key === 'pageWords' && !value && pageText) pageText.clear();   // switched off: the words kept so far go too
     if (key === 'palette') {
       if (!PALETTES[value]) return;
       if (PALETTES[value].accent) settings.accent = PALETTES[value].accent;   // a theme comes with its accent (change it after if you like)
@@ -5738,6 +5841,7 @@ function setupIPC() {
       message: 'Clear browsing data?', detail: 'This removes history, cookies, site data, cache and saved site permissions. You will be signed out of websites.' });
     if (r.response !== 0) return;
     history.clear(); histVer++; topCache = null; writeJSON('history.json', []);
+    if (pageText) pageText.clear();
     searches = []; writeJSON('searches.json', []);
     closedTabs = []; remoteSugg.clear();   // nothing to bring back with Ctrl+Shift+T either
     for (const t of allTabs()) if (t.view && /^drift:\/\/(history|newtab)/.test(t.url)) t.view.webContents.reload();
@@ -6102,6 +6206,7 @@ function createWindow(opts = {}) {
     ctx.ready = true; layout(); win.show(); push();
     if (extensions) sendExtensionsTo(ctx);
     if (bookmarks) sendBookmarks();
+    sendTidied();
     if (opts.onReady) opts.onReady(ctx);
   }));
   ui.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -6179,7 +6284,7 @@ function createWindow(opts = {}) {
     if (snap.ws && settings.wsList.some(w => w.id === snap.ws)) ctx.ws = snap.ws;
     ctx.folders = (Array.isArray(snap.folders) ? snap.folders : []).filter(f => f && typeof f.id === 'string')
       .map(f => ({ id: f.id, name: String(f.name || 'Folder').slice(0, 40), color: FOLDER_COLORS[f.color] ? f.color : 'blue', collapsed: !!f.collapsed }));
-    snap.tabs.filter(t => !t.pinned).forEach((t) => createTab(t.url, { title: t.title, favicon: t.favicon, ws: t.ws, hist: t.hist, lazy: true, activate: false, folder: t.folder || null }));
+    snap.tabs.filter(t => !t.pinned).forEach((t) => createTab(t.url, { title: t.title, favicon: t.favicon, ws: t.ws, hist: t.hist, lazy: true, activate: false, folder: t.folder || null, used: t.used }));
     if (snap.grid && Array.isArray(snap.grid.tabs)) {
       const ids = snap.grid.tabs.map(i => tabs[i] && !tabs[i].pinned ? tabs[i].id : null).filter(Boolean).slice(0, 4);
       if (ids.length > 1) ctx.grid = { ids, layout: snap.grid.layout === 'focus' ? 'focus' : 'grid', audio: snap.grid.audio === 'all' ? 'all' : 'focus' };
@@ -6428,6 +6533,12 @@ if (!global.driftHasLock && !app.requestSingleInstanceLock(launchRequest)) {
     bookmarks = new Bookmarks(() => readJSON('bookmarks.json', null), (d) => writeJSON('bookmarks.json', d));
     passwords = new Passwords(file('passwords.json'));
     autofill = new Autofill(file('autofill.json'));
+    pageText = new PageText(file('pagetext.jsonl'));
+    tidied = (readJSON('tidied.json', []) || []).filter(x => x && typeof x.id === 'string' && typeof x.url === 'string').slice(0, TIDY_KEEP);
+    // After start-up has settled: tidy tabs that got old while Drift was closed, and drop
+    // page words for pages no longer in your history (this also shrinks the file).
+    setTimeout(() => tidyOldTabs(), 90000).unref();
+    setTimeout(() => { pageText.keepOnly(u => history.has(u)).then(() => { pageText.map = null; }, (e) => console.error('pagetext', e.message)); }, 120000).unref();
     PERF('history, bookmarks, passwords read'); faviconStore = readJSON('favicons.json', {});
     loadDownloads();
     isle.start(() => settings.isle !== false, () => {
