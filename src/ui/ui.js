@@ -3130,6 +3130,7 @@ function tabPops() {
 }
 // Closing a folder: note where its row is, so its tabs can tuck up into it (see syncKeyed).
 const foldTo = new Map();
+let foldWas = new Map();   // each folder's folded state at the last render (folder open/close animations)
 function markFolding(list) {
   foldTo.clear();
   if (!motionOK()) return;

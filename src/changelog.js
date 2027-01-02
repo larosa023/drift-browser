@@ -6,6 +6,7 @@ module.exports = [
     ['new', 'Auto tidy: tabs you haven\'t opened for a day move to Tidied tabs at the bottom of the tab list, so the list stays short. Click one to bring it back with its back and forward history, or bring them all back at once. A note says how many were tidied, with a Bring back button.'],
     ['changed', 'Auto tidy never touches the tab you\'re on, tabs playing sound, tabs in folders, split view or the multiviewer, Essentials or private windows. Turn it off, pick 12 hours, 1 day, 3 days or 1 week, or tidy straight away in Settings → Tabs & memory.'],
     ['new', 'History can find a page by words that were on it, not only its title: type in History and the pages that said it show up with the bit of text that matched. In Searches, a note tells you when pages you visited have those words.'],
+    ['fixed', 'With a tab folder in the sidebar, the tab list could stop updating as you opened and closed tabs. It keeps up again.'],
     ['changed', 'The words stay on your PC, a few thousand letters per page. Mail, banking sites and private windows are left out, and removing a page from History removes its words too. Turn it off in Settings → Privacy, which also deletes what was kept.'],
   ] },
   { version: '1.44.0', date: '2027-01-01', items: [
